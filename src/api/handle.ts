@@ -1874,17 +1874,24 @@ function serverCombat(att:any,attTech:any,def:any,bonusAtt:number):any{
 }
 const fleetResolve:Route=async(request,db)=>{
   const user=await currentUser(request,db);if(!user)return json({error:"No autorizado"},401);
-  const body=await readJson(request),moveId=String(body?.moveId||"");
-  if(!moveId||moveId.length>128)return json({error:"Movimiento no válido."},400);
+  const body=await readJson(request),instant=body?.action==="instant",moveId=String(body?.moveId||"");
+  if(!instant&&(!moveId||moveId.length>128))return json({error:"Movimiento no válido."},400);
   const saved=await readPrizeSave(db,user.id);if(!saved)return json({error:"No se encontró la partida."},404);
   const moves=Array.isArray(saved.data.moves)?saved.data.moves:[];
-  const move=moves.find((m:any)=>m&&m.id===moveId&&m.owner==="own");
-  if(!move||move.mission!=="attack"||move.phase!=="out")return json({error:"El ataque ya no está activo."},409);
-  const currentMs=Date.now();if(Number(move.endAt)>currentMs)return json({error:"La flota todavía está en camino."},425);
+  const currentMs=Date.now();
+  const planetIndex=instant?Number(body?.planetIndex):0;
+  const origin=instant?saved.data.planets?.[planetIndex]:null;
+  const move=instant?{id:"instant-"+crypto.randomUUID(),owner:"own",mission:"attack",phase:"out",endAt:currentMs,target:String(body?.target||""),fleet:origin?.fleet||{},planet:planetIndex,back:0}:moves.find((m:any)=>m&&m.id===moveId&&m.owner==="own");
+  if(!move||move.mission!=="attack"||move.phase!=="out")return json({error:"El ataque no está activo."},409);
+  if(!instant&&Number(move.endAt)>currentMs)return json({error:"La flota todavía está en camino."},425);
+  if(instant&&(!origin||!Number.isInteger(planetIndex)||planetIndex<0||planetIndex>=20))return json({error:"Planeta de origen no válido."},400);
   const galaxy=saved.data.galaxy||{},colonies=galaxy.colonies||{},targetId=String(move.target||"");
   const base=serverPlanet(targetId);if(!base)return json({error:"Coordenadas del objetivo no válidas."},409);
-  const home=()=>{move.phase="back";move.endAt=currentMs+Math.max(20,Math.min(86400,Number(move.back)||20))*1000;};
-  if(!base.occupied||colonies[targetId]){home();if(!(await writePrizeSave(db,user.id,saved.data,saved.version)))return json({error:"Conflicto al guardar el regreso."},409);return json({ok:true,skipped:true,data:JSON.stringify(saved.data),version:saved.version+1});}
+  const home=()=>{if(!instant){move.phase="back";move.endAt=currentMs+Math.max(20,Math.min(86400,Number(move.back)||20))*1000;}};
+  if(!base.occupied||colonies[targetId]){
+    if(instant)return json({error:"El objetivo está vacío o pertenece a tu imperio."},409);
+    home();if(!(await writePrizeSave(db,user.id,saved.data,saved.version)))return json({error:"Conflicto al guardar el regreso."},409);return json({ok:true,skipped:true,data:JSON.stringify(saved.data),version:saved.version+1});
+  }
   const dmgMap=galaxy.dmg||{},lootMap=galaxy.looted||{},priorDmg=dmgMap[targetId]||{},priorLoot=lootMap[targetId]||{};
   const targetFleet:any={},targetDef:any={};
   for(const [k,n] of Object.entries(base.fleet||{}))targetFleet[k]=Math.max(0,Number(n)-Number(priorDmg[k]||0));
@@ -1909,6 +1916,16 @@ const fleetResolve:Route=async(request,db)=>{
   }
   move.fleet=Object.fromEntries(Object.entries(r.aEnd).filter(([,n])=>Number(n)>0));
   move.cargo=loot;home();
+  if(instant){
+    origin.fleet=origin.fleet||{};
+    for(const k of Object.keys(origin.fleet))if(SAVE_UNIT_KEYS.includes(k))origin.fleet[k]=0;
+    for(const [k,n] of Object.entries(move.fleet))origin.fleet[k]=(origin.fleet[k]||0)+Number(n);
+    for(const k of ["metal","crystal","deut"]){const store=k==="metal"?"sm":k==="crystal"?"sc":"tk";origin.res[k]=Math.min(capOfSave(Number(origin.lvl?.[store]||0)),(Number(origin.res?.[k])||0)+(loot as any)[k]);}
+  } else {
+    const moveIndex=moves.findIndex((m:any)=>m&&m.id===moveId);
+    if(moveIndex>=0)moves[moveIndex]=move;
+    saved.data.moves=moves;
+  }
   if(r.winner==="attacker")saved.data.levelPts=(Number(saved.data.levelPts)||0)+50;
   else {const total=Math.max(0,Number(saved.data.levelPts)||0);saved.data.levelPts=Math.max(0,total-Math.floor(total*30/100));}
   if(!(await writePrizeSave(db,user.id,saved.data,saved.version)))return json({error:"Conflicto al guardar el resultado del combate."},409);
