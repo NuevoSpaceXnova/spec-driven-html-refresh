@@ -3744,7 +3744,7 @@ async function resolveFleetAttackServer(m){
     saveGame();
     await pushCloud();
     renderMoves();refresh();
-    setStatus(d.skipped?'Objetivo vacío o propio: la flota regresa.':'Combate resuelto por el servidor. Bajas, botín y escombros sincronizados.');
+    setStatus(d.recycled?'Reciclaje calculado por el servidor. Escombros y carga sincronizados.':d.skipped?'Objetivo vacío o propio: la flota regresa.':'Combate resuelto por el servidor. Bajas, botín y escombros sincronizados.');
     return true;
   }finally{m.resolving=false;}
 }
@@ -3772,7 +3772,7 @@ async function checkMoves(){
     if(!done.length)return;
     const removed=new Set();
     for(const m of done){
-      if(m.owner==='own'&&m.phase==='out'&&m.mission==='attack'){
+      if(m.owner==='own'&&m.phase==='out'&&(m.mission==='attack'||m.mission==='recycle')){
         await resolveFleetAttackServer(m);
         continue;
       }
