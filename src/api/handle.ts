@@ -400,7 +400,8 @@ const SAVE_LEVEL_KEYS = ["mm","mc","ds","sol","sm","sc","tk","rf","sy","lab","fu
 const SAVE_UNIT_KEYS = ["nc","ng","cz","ch","cr","bt","ac","bm","de","dr","rc","sp","co","sat","lm","ll","lg","gc","ci","cpl","cs","cg","mi"];
 const SAVE_BUILD_KEYS = ["mm","mc","ds","sol","sm","sc","tk","rf","sy","lab","fus","nan","ter","silo","lb","ph","jg"];
 const SAVE_PLANET_KEYS = ["name","coords","parent","moon","queue","queueExtra","shipQueue","res","lvl","fleet"];
-const SAVE_SIGNED_KEYS = new Set(["amount","delta"]);
+// "spent" es un contador neto: al cancelar una construcción se resta el coste reembolsado.
+const SAVE_SIGNED_KEYS = new Set(["amount","delta","spent"]);
 const SAVE_NUMERIC_CAPS: Record<string, number> = {
   metal: 1e15, crystal: 1e15, deut: 1e15, token: 1e15, dark: 1e15,
   mm: 1e6, mc: 1e6, ds: 1e6, sol: 1e6, sm: 1e6, sc: 1e6, tk: 1e6,
