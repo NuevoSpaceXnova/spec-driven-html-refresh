@@ -771,7 +771,7 @@ async function validateTimedGrowth(db: DB, userId: string, previous: any, next: 
         .bind(userId, "b:" + i).first<{started_at:number}>();
       if (!row) return "No existe reloj de servidor para la construcción.";
       const seconds = Math.max(1,Number(old.queue.total)||saveLevelBuildSeconds(changedBuildings[0],p.lvl[changedBuildings[0]],old.lvl));
-      if (seconds > Math.max(0, currentTime - row.started_at) * 3) return "Construcción completada antes del tiempo permitido por el servidor.";
+      if (seconds > Math.max(0, currentTime - row.started_at)) return "Construcción completada antes del tiempo permitido por el servidor.";
     }
 
   }
@@ -1907,7 +1907,7 @@ const buildAccelerate: Route = async (request, db) => {
   planet.queue=(planet.queueExtra||[]).shift()||null;
   let cursor=Number(saved.data.simSec)||0,realCursor=current;
   const pending=[planet.queue,...(planet.queueExtra||[])].filter(Boolean);
-  for(const q of pending){const seconds=Math.max(1,Number(q.total)||saveLevelBuildSeconds(q.id,(Number(planet.lvl?.[q.id])||0)+1,planet.lvl||{}));q.total=seconds;realCursor+=Math.ceil(seconds/3);q.end=cursor+Math.max(0,realCursor-current);cursor=q.end;}
+  for(const q of pending){const seconds=Math.max(1,Number(q.total)||saveLevelBuildSeconds(q.id,(Number(planet.lvl?.[q.id])||0)+1,planet.lvl||{}));q.total=seconds;realCursor+=seconds;q.end=cursor+Math.max(0,realCursor-current);cursor=q.end;}
   if(!pending.length)delete planet.queueExtra;
   if(!(await writePrizeSave(db,user.id,saved.data,saved.version))){const refunded=await creditDark(db,user.id,1,"Reembolso por conflicto al acelerar construcción");return json({error:"No se pudo completar la construcción. La materia oscura fue devuelta.",dark:refunded},409);}
   if(planet.queue)await db.prepare("INSERT INTO save_queue_checks(user_id,queue_key,started_at) VALUES(?,?,?) ON CONFLICT(user_id,queue_key) DO UPDATE SET started_at=excluded.started_at").bind(user.id,"b:"+planetIndex,current).run();
@@ -2402,7 +2402,7 @@ function advanceTimedQueuesChronologically(data:any,clocks:Map<string,number>,fr
   const candidates:{kind:"build"|"ship"|"research";planet:number;key:string;due:number}[]=[];
   for(let i=0;i<(data.planets||[]).length;i++){
    const p=data.planets[i],bkey="b:"+i,bstart=clocks.get(bkey);
-   if(p.queue&&bstart!=null){const sec=Math.max(1,Number(p.queue.total)||saveLevelBuildSeconds(p.queue.id,(Number(p.lvl?.[p.queue.id])||0)+1,p.lvl||{}));candidates.push({kind:"build",planet:i,key:bkey,due:bstart+Math.max(1,Math.ceil(sec/3))});}
+   if(p.queue&&bstart!=null){const sec=Math.max(1,Number(p.queue.total)||saveLevelBuildSeconds(p.queue.id,(Number(p.lvl?.[p.queue.id])||0)+1,p.lvl||{}));candidates.push({kind:"build",planet:i,key:bkey,due:bstart+Math.max(1,Math.ceil(sec))});}
    const skey="s:"+i,sstart=clocks.get(skey),order=p.shipQueue?.[0];
    if(order&&sstart!=null)candidates.push({kind:"ship",planet:i,key:skey,due:sstart+Math.max(1,Math.ceil(Number(order.total)||1))});
   }
@@ -2438,7 +2438,7 @@ async function normalizeTimedQueueDisplay(db:DB,userId:string,data:any,at:number
    const seconds=Number.isFinite(raw)&&raw>0&&raw<=365*86400?Math.ceil(raw):expected;
    p.queue.total=Math.max(1,seconds);realCursor+=Math.ceil(p.queue.total/3);p.queue.end=sim+Math.max(0,realCursor-at);cursor=p.queue.end;
    const levels={...(p.lvl||{})};levels[p.queue.id]=(Number(levels[p.queue.id])||0)+1;
-   for(const q of p.queueExtra||[]){const fallback=saveLevelBuildSeconds(q.id,(Number(levels[q.id])||0)+1,levels,vipUntilMs>realCursor*1000),value=Number(q.total),duration=Number.isFinite(value)&&value>0&&value<=365*86400?Math.ceil(value):fallback;q.total=Math.max(1,duration);realCursor+=Math.ceil(q.total/3);q.end=sim+Math.max(0,realCursor-at);cursor=q.end;levels[q.id]=(Number(levels[q.id])||0)+1;}
+   for(const q of p.queueExtra||[]){const fallback=saveLevelBuildSeconds(q.id,(Number(levels[q.id])||0)+1,levels,vipUntilMs>realCursor*1000),value=Number(q.total),duration=Number.isFinite(value)&&value>0&&value<=365*86400?Math.ceil(value):fallback;q.total=Math.max(1,duration);realCursor+=q.total;q.end=sim+Math.max(0,realCursor-at);cursor=q.end;levels[q.id]=(Number(levels[q.id])||0)+1;}
   }
   if(p.shipQueue?.length){let start=clocks.get("s:"+i)??at;for(const q of p.shipQueue){
     const raw=Number(q.total),expected=serverShipBuildSeconds(q.id,Number(q.n)||1,p.lvl||{},vipUntilMs>start*1000);
@@ -2459,7 +2459,7 @@ async function processUserTimedState(db:DB,userId:string,at:number,force:boolean
  const moveDue=(data.moves||[]).some((m:any)=>Number(m?.endAt||0)<=at*1000);
  let dueQueue=false;
  for(let i=0;i<(data.planets||[]).length;i++){const p=data.planets[i],b=clocks.get("b:"+i),ship=clocks.get("s:"+i);
-  if(p.queue&&b!=null&&b+Math.ceil(Math.max(1,Number(p.queue.total)||saveLevelBuildSeconds(p.queue.id,(Number(p.lvl?.[p.queue.id])||0)+1,p.lvl||{}))/3)<=at)dueQueue=true;
+  if(p.queue&&b!=null&&b+Math.max(1,Math.ceil(Number(p.queue.total)||saveLevelBuildSeconds(p.queue.id,(Number(p.lvl?.[p.queue.id])||0)+1,p.lvl||{})))<=at)dueQueue=true;
   if(p.shipQueue?.length&&ship!=null&&ship+Math.max(1,Math.ceil(Number(p.shipQueue[0].total)||1))<=at)dueQueue=true;
  }
  const firstResearch=data.resQueue?.[0];if(firstResearch){const start=clocks.get(researchQueueKey(firstResearch.id,firstResearch.target));if(start!=null&&start+researchSeconds(firstResearch.id,firstResearch.target)<=at)dueQueue=true;}
