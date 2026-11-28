@@ -924,6 +924,43 @@ const saveGet: Route = async (request, db) => {
     return json({ data: JSON.stringify(clean), version: row.version });
   } catch { return json({ data: null, version: row.version }); }
 };
+function validateServerOwnedActions(previous:any,next:any):string|null{
+  const oldFlights=Array.isArray(previous.expFlights)?previous.expFlights:[];
+  const newFlights=Array.isArray(next.expFlights)?next.expFlights:[];
+  if(JSON.stringify(oldFlights)!==JSON.stringify(newFlights))return "Las expediciones solo pueden iniciarse, acelerarse, cancelarse o reclamarse desde el servidor.";
+  const oldMoves=Array.isArray(previous.moves)?previous.moves:[];
+  const newMoves=Array.isArray(next.moves)?next.moves:[];
+  const newById=new Map(newMoves.filter((m:any)=>m&&typeof m.id==="string").map((m:any)=>[m.id,m]));
+  for(const old of oldMoves){
+    if(old?.owner==="own"&&old?.mission==="attack"){
+      const current=newById.get(old.id);
+      if(!current||JSON.stringify(current)!==JSON.stringify(old))return "Los ataques activos solo pueden resolverse, acelerarse o cancelarse desde el servidor.";
+    }
+  }
+  const oldIds=new Set(oldMoves.map((m:any)=>m?.id));
+  const spent:Record<number,Record<string,number>>={};
+  for(const move of newMoves){
+    if(!move||move.owner!=="own"||move.mission!=="attack"||oldIds.has(move.id))continue;
+    if(move.phase!=="out"||!Number.isInteger(move.planet)||move.planet<0||move.planet>=next.planets.length||!/^\\d+:\\d+:\\d+$/.test(String(move.target||"")))return "Orden de ataque no válida.";
+    if(!move.fleet||typeof move.fleet!=="object")return "Composición de ataque no válida.";
+    let total=0;spent[move.planet]=spent[move.planet]||{};
+    for(const [key,value] of Object.entries(move.fleet)){
+      if(!SERVER_COMBAT[key]||!Number.isInteger(value)||Number(value)<0||Number(value)>1e9)return "Composición de ataque no válida.";
+      total+=Number(value);spent[move.planet][key]=(spent[move.planet][key]||0)+Number(value);
+    }
+    if(total<1)return "No puedes enviar una flota vacía.";
+  }
+  for(const [index,ships] of Object.entries(spent)){
+    const oldPlanet=previous.planets?.[Number(index)],newPlanet=next.planets?.[Number(index)];
+    if(!oldPlanet||!newPlanet)return "Planeta de origen no válido.";
+    for(const [key,amount] of Object.entries(ships)){
+      const removed=(Number(oldPlanet.fleet?.[key])||0)-(Number(newPlanet.fleet?.[key])||0);
+      if(removed<Number(amount))return "El servidor no confirma las naves enviadas al ataque.";
+    }
+  }
+  return null;
+}
+
 const savePut: Route = async (request, db) => {
   const user = await currentUser(request, db);
   if (!user) return json({ error: "No autorizado" }, 401);
@@ -963,6 +1000,8 @@ const savePut: Route = async (request, db) => {
   if (current.version !== version) return json({ error: "Conflicto", data: current.data, version: current.version }, 409);
   let previous: any;
   try { previous = JSON.parse(current.data); } catch { return rejectSave(db, user.id, "La copia guardada del servidor no es válida."); }
+  const actionError=validateServerOwnedActions(previous,parsed);
+  if(actionError)return rejectSave(db,user.id,actionError);
   const darkError = await validateDarkProgression(db, user.id, previous, parsed);
   if (darkError) return rejectSave(db, user.id, darkError);
   const currentTime = now();
