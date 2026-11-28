@@ -599,7 +599,6 @@ function researchQueueKey(id: string, target: number): string {
   return `r:${id}:${target}`;
 }
 function validateGrowth(previous: any, next: any, elapsed: number): string {
-  const oldRes = saveResources(previous);
   const oldPlanets = previous.planets || [];
   if (next.planets.length < oldPlanets.length) return "No se permite eliminar planetas desde el guardado.";
   const newColonies = next.planets.slice(oldPlanets.length).filter((p: any) => !p.moon);
@@ -630,23 +629,6 @@ function validateGrowth(previous: any, next: any, elapsed: number): string {
     cp:[0,400,600,2], ap:[4000,8000,4000,1.75], lz:[200,100,0,2], io:[300,400,0,2],
     pl:[2000,4000,1000,2], im:[800,0,400,2], hd:[1500,800,600,2], hy:[4000,4000,2000,2], gv:[0,20000,10000,2],
   };
-  const researchSpend = {metal:0, crystal:0, deut:0};
-  // La investigación se paga al entrar en la cola: se cuenta lo que se encoló en esta partida.
-  const queuedBefore = new Set((previous.resQueue || []).map((x: any) => `${x.id}:${x.target}`));
-  for (const item of (next.resQueue || [])) {
-    if (queuedBefore.has(`${item.id}:${item.target}`)) continue;
-    const c = researchCosts[item.id];
-    if (!c) continue;
-    const factor = Math.pow(c[3], item.target - 1);
-    researchSpend.metal += Math.floor(c[0] * factor);
-    researchSpend.crystal += Math.floor(c[1] * factor);
-    researchSpend.deut += Math.floor(c[2] * factor);
-  }
-  const required = {metal:researchSpend.metal, crystal:researchSpend.crystal, deuterium:researchSpend.deut};
-  const refunds = {metal:0, crystal:0, deuterium:0};
-  const add = (target: any, cost: {metal:number; crystal:number; deut:number}, qty = 1) => {
-    target.metal += cost.metal * qty; target.crystal += cost.crystal * qty; target.deuterium += cost.deut * qty;
-  };
   const shipCosts: Record<string,[number,number,number]> = {
     nc:[10000,10000,0], ng:[30000,30000,0], cz:[15000,5000,0], ch:[30000,20000,0], cr:[100000,35000,10000],
     bt:[225000,75000,0], ac:[150000,200000,75000], bm:[250000,125000,75000], de:[300000,250000,75000], dr:[25000000,20000000,5000000],
@@ -654,17 +636,33 @@ function validateGrowth(previous: any, next: any, elapsed: number): string {
     lm:[10000,0,0], ll:[7500,2500,0], lg:[30000,10000,0], gc:[100000,75000,10000], ci:[10000,30000,0],
     cpl:[250000,250000,150000], cs:[0,100000,0], cg:[100000,100000,10000], mi:[62500,0,12500],
   };
+  const resources = ["metal","crystal","deut"] as const;
+  const spend = next.planets.map(() => ({metal:0, crystal:0, deut:0}));
+  const refunds = next.planets.map(() => ({metal:0, crystal:0, deut:0}));
+  const add = (target: any, cost: {metal:number; crystal:number; deut:number}, qty = 1) => {
+    target.metal += cost.metal * qty; target.crystal += cost.crystal * qty; target.deut += cost.deut * qty;
+  };
+  // Las investigaciones son del imperio, pero su coste se descuenta del planeta activo que las encola.
+  const queuedBefore = new Set((previous.resQueue || []).map((x: any) => `${x.id}:${x.target}`));
+  const researchPlanet = Math.max(0, Math.min(next.planets.length - 1, Number.isInteger(next.active) ? next.active : 0));
+  for (const item of (next.resQueue || [])) {
+    if (queuedBefore.has(`${item.id}:${item.target}`)) continue;
+    const c = researchCosts[item.id];
+    if (!c) continue;
+    const factor = Math.pow(c[3], item.target - 1);
+    add(spend[researchPlanet], {metal:Math.floor(c[0]*factor), crystal:Math.floor(c[1]*factor), deut:Math.floor(c[2]*factor)});
+  }
   for (let i = 0; i < next.planets.length; i++) {
     const p = next.planets[i], old = oldPlanets[i];
-    if (!old) continue;
+    if (!old || p.moon) continue;
     const oldBuild = [old.queue, ...(old.queueExtra || [])].filter(Boolean);
     const newBuild = [p.queue, ...(p.queueExtra || [])].filter(Boolean);
     const buildKey = (q: any) => q.id + "|" + (q.darkSpendId ?? "");
     const oldBuildKeys = oldBuild.map(buildKey), newBuildKeys = newBuild.map(buildKey);
-    for (const q of newBuild) if (!oldBuildKeys.includes(buildKey(q))) add(required, saveBuildingCost(q.id, (p.lvl[q.id] || 0) + 1));
+    for (const q of newBuild) if (!oldBuildKeys.includes(buildKey(q))) add(spend[i], saveBuildingCost(q.id, (p.lvl[q.id] || 0) + 1));
     for (const q of oldBuild) {
       if (newBuildKeys.includes(buildKey(q)) || (p.lvl[q.id] || 0) > (old.lvl[q.id] || 0)) continue;
-      add(refunds, saveBuildingCost(q.id, (old.lvl[q.id] || 0) + 1));
+      add(refunds[i], saveBuildingCost(q.id, (old.lvl[q.id] || 0) + 1));
     }
     const oldShips = old.shipQueue || [], newShips = p.shipQueue || [];
     const shipKey = (q: any) => q.id + "|" + q.n + "|" + q.total;
@@ -674,32 +672,43 @@ function validateGrowth(previous: any, next: any, elapsed: number): string {
     const shipKeys = new Set([...oldShipCounts.keys(), ...newShipCounts.keys()]);
     for (const key of shipKeys) {
       const delta = (newShipCounts.get(key) || 0) - (oldShipCounts.get(key) || 0);
-      const sample = newShips.find(q => shipKey(q) === key) || oldShips.find(q => shipKey(q) === key);
+      const sample = newShips.find((q: any) => shipKey(q) === key) || oldShips.find((q: any) => shipKey(q) === key);
       if (!sample || delta === 0) continue;
       const c = shipCosts[sample.id] || [0,0,0];
-      if (delta > 0) add(required, {metal:c[0], crystal:c[1], deut:c[2]}, sample.n * delta);
+      if (delta > 0) add(spend[i], {metal:c[0], crystal:c[1], deut:c[2]}, sample.n * delta);
     }
     const fleetIncrease: Record<string,number> = {};
     for (const id of SAVE_UNIT_KEYS) fleetIncrease[id] = Math.max(0, (p.fleet[id] || 0) - (old.fleet[id] || 0));
     for (const key of shipKeys) {
       const removed = (oldShipCounts.get(key) || 0) - (newShipCounts.get(key) || 0);
       if (removed <= 0) continue;
-      const sample = oldShips.find(q => shipKey(q) === key);
+      const sample = oldShips.find((q: any) => shipKey(q) === key);
       if (!sample) continue;
       const c = shipCosts[sample.id] || [0,0,0];
       for (let n = 0; n < removed; n++) {
         if ((fleetIncrease[sample.id] || 0) >= sample.n) fleetIncrease[sample.id] -= sample.n;
-        else add(refunds, {metal:c[0], crystal:c[1], deut:c[2]}, sample.n);
+        else add(refunds[i], {metal:c[0], crystal:c[1], deut:c[2]}, sample.n);
       }
     }
   }
-  const rates = maxSaveProduction(next);
-  const capacity = (resource: "metal"|"crystal"|"deuterium") => next.planets.reduce((sum: number, p: any) =>
-    sum + (p.moon ? 0 : capOfSave(p.lvl[resource === "metal" ? "sm" : resource === "crystal" ? "sc" : "tk"])), 0);
-  for (const resource of ["metal","crystal","deuterium"] as const) {
-    const allowedSpend = oldRes[resource] + capacity(resource)
-      + rates[resource] * elapsed / 3600 * 3 + refunds[resource];
-    if (!Number.isFinite(required[resource]) || required[resource] > allowedSpend + 1) return "El gasto de construcción o investigación supera los recursos disponibles.";
+  const pw = (n: number) => n * Math.pow(1.1, n);
+  for (let i = 0; i < next.planets.length; i++) {
+    const p = next.planets[i], old = oldPlanets[i];
+    if (!old || p.moon) continue;
+    const l = p.lvl;
+    const bonus = 2.025 * MINE_PRODUCTION_MULTIPLIER;
+    const production = {
+      metal:(30 + 30 * pw(l.mm)) * bonus,
+      crystal:(15 + 20 * pw(l.mc)) * bonus,
+      deuterium:(12 * pw(l.ds)) * (1 + 0.05 * l.cm) * bonus - (10 * pw(l.fus)),
+    };
+    const oldStock = {metal:old.res.metal, crystal:old.res.crystal, deut:old.res.deut};
+    for (const resource of resources) {
+      const allowed = oldStock[resource] + Math.max(0, production[resource]) * elapsed / 3600 * 3 + refunds[i][resource];
+      if (!Number.isFinite(spend[i][resource]) || spend[i][resource] > allowed + 1) {
+        return "El gasto supera los recursos disponibles en el planeta donde se realiza la construcción.";
+      }
+    }
   }
   return "";
 }
