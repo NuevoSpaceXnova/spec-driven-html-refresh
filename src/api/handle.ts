@@ -2491,7 +2491,8 @@ async function processUserTimedState(db:DB,userId:string,at:number,force:boolean
 }
 async function dueTimedWork(db:DB,userId:string,at:number):Promise<boolean>{
  const row=await db.prepare("SELECT data FROM saves WHERE user_id=?").bind(userId).first<{data:string}>();if(!row)return false;let d:any;try{d=JSON.parse(row.data);}catch{return false;}
- const c=await timedClocks(db,userId);
+ const c=await timedClocks(db,userId),vipUntilMs=await vipUntilFor(db,userId);
+ await normalizeTimedQueueDisplay(db,userId,d,at,c,vipUntilMs);
  for(let i=0;i<(d.planets||[]).length;i++){const p=d.planets[i],b=c.get("b:"+i),s=c.get("s:"+i);
   if(p.queue&&b!=null&&b+Math.max(1,Math.ceil(Number(p.queue.total)||saveLevelBuildSeconds(p.queue.id,(Number(p.lvl?.[p.queue.id])||0)+1,p.lvl||{})))<=at)return true;
   if(p.shipQueue?.length&&s!=null&&s+Math.max(1,Math.ceil(Number(p.shipQueue[0].total)||1))<=at)return true;
