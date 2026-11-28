@@ -884,7 +884,7 @@ async function syncQueueChecks(db: DB, userId: string, previous: any, next: any,
     }
     const oldShip = old?.shipQueue?.[0], newShip = p.shipQueue?.[0];
     const sameShip = oldShip && newShip && oldShip.id === newShip.id && oldShip.n === newShip.n
-      && oldShip.total === newShip.total && oldShip.start === newShip.start && oldShip.end === newShip.end;
+      && oldShip.total === newShip.total;
     if (newShip) {
       if (!sameShip) {
         await db.prepare("INSERT INTO save_queue_checks (user_id, queue_key, started_at) VALUES (?, ?, ?) ON CONFLICT(user_id, queue_key) DO UPDATE SET started_at=excluded.started_at")
