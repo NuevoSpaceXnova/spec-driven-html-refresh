@@ -1780,109 +1780,77 @@ const prizeToggle: Route = async (request, db, env) => {
   return json({ ok: true, enabled });
 };
 
+
 const researchAccelerate: Route = async (request, db) => {
-  const user=await currentUser(request,db); if(!user) return json({error:'No autorizado'},401);
-  const body=await readJson(request), id=String(body?.id??''), target=Number(body?.target);
-  if(!RESEARCH_IDS.includes(id)||!Number.isInteger(target)||target<1||target>100) return json({error:'Investigación no válida.'},400);
-  const saved=await db.prepare('SELECT data FROM saves WHERE user_id = ?').bind(user.id).first<{data:string}>();
-  let game:any; try{game=saved?JSON.parse(saved.data):null;}catch{game=null;}
-  const q=Array.isArray(game?.resQueue)?game.resQueue[0]:null; if(!q||q.id!==id||Number(q.target)!==target) return json({error:'Solo puedes acelerar la investigación activa.'},409);
-  const key=researchQueueKey(id,target), current=now();
-  const clock=await db.prepare('SELECT started_at FROM save_queue_checks WHERE user_id = ? AND queue_key = ?').bind(user.id,key).first<{started_at:number}>();
-  if(!clock) return json({error:'No se encontró el reloj de investigación.'},409);
-  await ensureWallet(db, user.id);
-  const upd=await db.prepare('UPDATE wallets SET dark=ROUND(dark-1,6), updated_at=? WHERE user_id=? AND dark>=1').bind(current,user.id).run();
-  const bal=await db.prepare('SELECT dark FROM wallets WHERE user_id=?').bind(user.id).first<{dark:number}>();
-  if(!upd.meta?.changes) return json({error:'Necesitas 1 de materia oscura para acelerar.',dark:bal?.dark??0},409);
-  const after=bal?.dark??0;
-  await db.prepare('INSERT INTO dark_moves (user_id,delta,reason,balance_after,created_at) VALUES (?,?,?,?,?)').bind(user.id,-1,'Aceleración de investigación · '+id+' nivel '+target,after,current).run();
-  await db.prepare('UPDATE save_queue_checks SET started_at=? WHERE user_id=? AND queue_key=?').bind(current-researchSeconds(id,target)-RESEARCH_TOLERANCE_SECONDS-2,user.id,key).run();
-  return json({ok:true,dark:after});
+  const user=await currentUser(request,db);if(!user)return json({error:"No autorizado"},401);
+  const body=await readJson(request),id=String(body?.id??""),target=Number(body?.target);
+  if(!RESEARCH_IDS.includes(id)||!Number.isInteger(target)||target<1||target>100)return json({error:"Investigación no válida."},400);
+  const current=now();await processUserTimedState(db,user.id,current,true);
+  const saved=await readPrizeSave(db,user.id);if(!saved)return json({error:"No se encontró la partida."},404);
+  const q=saved.data.resQueue?.[0];if(!q||q.id!==id||Number(q.target)!==target)return json({error:"Solo puedes acelerar la investigación activa."},409);
+  const key=researchQueueKey(id,target);
+  const clock=await db.prepare("SELECT started_at FROM save_queue_checks WHERE user_id=? AND queue_key=?").bind(user.id,key).first<{started_at:number}>();
+  if(!clock)return json({error:"No se encontró el reloj de investigación."},409);
+  await ensureWallet(db,user.id);
+  const spend=await db.prepare("UPDATE wallets SET dark=ROUND(dark-1,6),updated_at=? WHERE user_id=? AND dark>=1").bind(current,user.id).run();
+  if(!spend.meta?.changes){const bal=await db.prepare("SELECT dark FROM wallets WHERE user_id=?").bind(user.id).first<{dark:number}>();return json({error:"Necesitas 1 materia oscura para acelerar.",dark:bal?.dark??0},409);}
+  const balance=(await db.prepare("SELECT dark FROM wallets WHERE user_id=?").bind(user.id).first<{dark:number}>())?.dark??0;
+  for(const p of saved.data.planets||[])if(!p.moon)p.lvl[id]=Math.max(Number(p.lvl?.[id])||0,target);
+  saved.data.resQueue.shift();
+  if(!(await writePrizeSave(db,user.id,saved.data,saved.version))){const refunded=await creditDark(db,user.id,1,"Reembolso por conflicto al acelerar investigación");return json({error:"No se pudo completar la investigación. La materia oscura fue devuelta.",dark:refunded},409);}
+  await db.prepare("DELETE FROM save_queue_checks WHERE user_id=? AND queue_key=?").bind(user.id,key).run();
+  let cursor=current;
+  for(const item of saved.data.resQueue||[]){const k=researchQueueKey(item.id,item.target);await db.prepare("INSERT INTO save_queue_checks(user_id,queue_key,started_at) VALUES(?,?,?) ON CONFLICT(user_id,queue_key) DO UPDATE SET started_at=excluded.started_at").bind(user.id,k,cursor).run();cursor+=researchSeconds(item.id,item.target);}
+  await db.prepare("INSERT INTO dark_moves(user_id,delta,reason,balance_after,created_at) VALUES(?,?,?,?,?)").bind(user.id,-1,"Aceleración de investigación · "+id+" nivel "+target,balance,current).run();
+  return json({ok:true,dark:balance,data:JSON.stringify(saved.data),version:saved.version+1,completed:{id,target}});
 };
 const buildAccelerate: Route = async (request, db) => {
-  const user = await currentUser(request, db);
-  if (!user) return json({error:"No autorizado"},401);
-  const body = await readJson(request);
-  const id = String(body?.id ?? "");
-  const planetIndex = Number(body?.planetIndex);
-  if (!SAVE_BUILD_KEYS.includes(id) || !Number.isInteger(planetIndex) || planetIndex < 0 || planetIndex >= 20) {
-    return json({error:"Construcción o planeta no válido."},400);
-  }
-  const saved = await db.prepare("SELECT data FROM saves WHERE user_id = ?").bind(user.id).first<{data:string}>();
-  let game:any;
-  try { game = saved ? JSON.parse(saved.data) : null; } catch { game = null; }
-  const planet = game?.planets?.[planetIndex];
-  if (!planet || !planet.queue || planet.queue.id !== id) return json({error:"Solo puedes acelerar la construcción activa."},409);
-  const key = "b:" + planetIndex, current = now();
-  const clock = await db.prepare("SELECT started_at FROM save_queue_checks WHERE user_id = ? AND queue_key = ?")
-    .bind(user.id,key).first<{started_at:number}>();
-  if (!clock) return json({error:"No se encontró el reloj de construcción."},409);
-  const seconds = saveLevelBuildSeconds(id,(planet.lvl?.[id] || 0) + 1,planet.lvl || {});
+  const user=await currentUser(request,db);if(!user)return json({error:"No autorizado"},401);
+  const body=await readJson(request),id=String(body?.id??""),planetIndex=Number(body?.planetIndex);
+  if(!SAVE_BUILD_KEYS.includes(id)||!Number.isInteger(planetIndex)||planetIndex<0||planetIndex>=20)return json({error:"Construcción o planeta no válido."},400);
+  const current=now();await processUserTimedState(db,user.id,current,true);
+  const saved=await readPrizeSave(db,user.id);if(!saved)return json({error:"No se encontró la partida."},404);
+  const planet=saved.data.planets?.[planetIndex];if(!planet?.queue||planet.queue.id!==id)return json({error:"Solo puedes acelerar la construcción activa."},409);
   await ensureWallet(db,user.id);
-  const upd = await db.prepare("UPDATE wallets SET dark=ROUND(dark-1,6), updated_at=? WHERE user_id=? AND dark>=1")
-    .bind(current,user.id).run();
-  const balance = await db.prepare("SELECT dark FROM wallets WHERE user_id=?").bind(user.id).first<{dark:number}>();
-  if (!upd.meta?.changes) return json({error:"Necesitas 1 de materia oscura para acelerar.",dark:balance?.dark ?? 0},409);
-  const after = balance?.dark ?? 0;
-  await db.prepare("INSERT INTO dark_moves (user_id,delta,reason,balance_after,created_at) VALUES (?,?,?,?,?)")
-    .bind(user.id,-1,"Aceleración de construcción · "+id,after,current).run();
-  await db.prepare("UPDATE save_queue_checks SET started_at=? WHERE user_id=? AND queue_key=?")
-    .bind(current-Math.ceil(seconds/3)-2,user.id,key).run();
-  return json({ok:true,dark:after});
+  const spend=await db.prepare("UPDATE wallets SET dark=ROUND(dark-1,6),updated_at=? WHERE user_id=? AND dark>=1").bind(current,user.id).run();
+  if(!spend.meta?.changes){const bal=await db.prepare("SELECT dark FROM wallets WHERE user_id=?").bind(user.id).first<{dark:number}>();return json({error:"Necesitas 1 materia oscura para acelerar.",dark:bal?.dark??0},409);}
+  const balance=(await db.prepare("SELECT dark FROM wallets WHERE user_id=?").bind(user.id).first<{dark:number}>())?.dark??0;
+  const completedId=planet.queue.id;planet.lvl[completedId]=(Number(planet.lvl[completedId])||0)+1;
+  planet.queue=(planet.queueExtra||[]).shift()||null;
+  let cursor=Number(saved.data.simSec)||0;
+  const pending=[planet.queue,...(planet.queueExtra||[])].filter(Boolean);
+  for(const q of pending){const seconds=saveLevelBuildSeconds(q.id,(Number(planet.lvl?.[q.id])||0)+1,planet.lvl||{});q.total=seconds;q.end=cursor+Math.ceil(seconds/3);cursor=q.end;}
+  if(!pending.length)delete planet.queueExtra;
+  if(!(await writePrizeSave(db,user.id,saved.data,saved.version))){const refunded=await creditDark(db,user.id,1,"Reembolso por conflicto al acelerar construcción");return json({error:"No se pudo completar la construcción. La materia oscura fue devuelta.",dark:refunded},409);}
+  if(planet.queue)await db.prepare("INSERT INTO save_queue_checks(user_id,queue_key,started_at) VALUES(?,?,?) ON CONFLICT(user_id,queue_key) DO UPDATE SET started_at=excluded.started_at").bind(user.id,"b:"+planetIndex,current).run();
+  else await db.prepare("DELETE FROM save_queue_checks WHERE user_id=? AND queue_key=?").bind(user.id,"b:"+planetIndex).run();
+  await db.prepare("INSERT INTO dark_moves(user_id,delta,reason,balance_after,created_at) VALUES(?,?,?,?,?)").bind(user.id,-1,"Aceleración de construcción · "+completedId,balance,current).run();
+  return json({ok:true,dark:balance,data:JSON.stringify(saved.data),version:saved.version+1,completed:{id:completedId,planetIndex}});
 };
 const unitAccelerate = async (request: Request, db: DB, defenseOnly = false): Promise<Response> => {
-  const user = await currentUser(request,db);
-  if (!user) return json({error:"No autorizado"},401);
-  const body = await readJson(request);
-  const planetIndex = Number(body?.planetIndex);
-  if (!Number.isInteger(planetIndex) || planetIndex < 0 || planetIndex >= 20) return json({error:"Planeta no válido."},400);
-  const saved = await readPrizeSave(db,user.id);
-  if (!saved) return json({error:"No se encontró la partida."},404);
-  const planet = saved.data.planets?.[planetIndex];
-  const order = planet?.shipQueue?.[0];
-  const defenseIds = ["lm","ll","lg","gc","ci","cpl","cs","cg","mi"];
-  if (!order || !SAVE_UNIT_KEYS.includes(order.id) || !Number.isInteger(order.n) || order.n < 1
-    || (defenseOnly ? !defenseIds.includes(order.id) : defenseIds.includes(order.id))) {
-    return json({error:defenseOnly ? "No hay una orden activa válida de defensas planetarias." : "No hay una orden activa válida de naves en el astillero."},409);
-  }
-  const current = now(), currentMs = Date.now();
+  const user=await currentUser(request,db);if(!user)return json({error:"No autorizado"},401);
+  const body=await readJson(request),planetIndex=Number(body?.planetIndex);
+  if(!Number.isInteger(planetIndex)||planetIndex<0||planetIndex>=20)return json({error:"Planeta no válido."},400);
+  const current=now();await processUserTimedState(db,user.id,current,true);
+  const saved=await readPrizeSave(db,user.id);if(!saved)return json({error:"No se encontró la partida."},404);
+  const planet=saved.data.planets?.[planetIndex],order=planet?.shipQueue?.[0];
+  const defenseIds=["lm","ll","lg","gc","ci","cpl","cs","cg","mi"];
+  if(!order||!SAVE_UNIT_KEYS.includes(order.id)||!Number.isInteger(order.n)||order.n<1||(defenseOnly?!defenseIds.includes(order.id):defenseIds.includes(order.id)))return json({error:defenseOnly?"No hay una orden activa válida de defensas planetarias.":"No hay una orden activa válida de naves en el astillero."},409);
   await ensureWallet(db,user.id);
-  const wallet = await db.prepare("SELECT dark FROM wallets WHERE user_id=?").bind(user.id).first<{dark:number}>();
-  if ((wallet?.dark ?? 0) < 1) return json({error:"Necesitas 1 materia oscura para acelerar la orden del astillero.",dark:wallet?.dark??0},409);
-  const spend = await db.prepare("UPDATE wallets SET dark=ROUND(dark-1,6),updated_at=? WHERE user_id=? AND dark>=1").bind(current,user.id).run();
-  if (!spend.meta?.changes) return json({error:"Necesitas 1 materia oscura para acelerar la orden del astillero.",dark:wallet?.dark??0},409);
-  const dark = (wallet?.dark ?? 0)-1;
-  planet.fleet[order.id] = (planet.fleet[order.id] || 0) + order.n;
-  planet.shipQueue.shift();
-  if (planet.shipQueue.length) {
-    let cursor = current;
-    for (const queued of planet.shipQueue) {
-      queued.start = cursor;
-      queued.end = cursor + Math.max(1,Number(queued.total)||1);
-      cursor = queued.end;
-    }
-  }
-  if (!(await writePrizeSave(db,user.id,saved.data,saved.version))) {
-    const refunded = await creditDark(db,user.id,1,"Reembolso por conflicto al acelerar astillero");
-    return json({error:"No se pudo guardar la aceleración. La materia oscura fue devuelta.",dark:refunded},409);
-  }
-  const planetId = saveCheckPlanetId(planet);
-  const check = await db.prepare("SELECT max_ships FROM save_checks WHERE user_id=? AND planet_id=?").bind(user.id,planetId).first<{max_ships:string}>();
-  let historical: Record<string,number> = {};
-  try { historical = check ? JSON.parse(check.max_ships || "{}") : {}; } catch { historical = {}; }
-  historical[order.id] = Math.max(historical[order.id]||0,planet.fleet[order.id]||0);
-  await db.prepare(`INSERT INTO save_checks (user_id,planet_id,metal,crystal,deuterium,max_ships,checked_at)
-    VALUES (?,?,?,?,?,?,?) ON CONFLICT(user_id,planet_id) DO UPDATE SET
-    metal=excluded.metal,crystal=excluded.crystal,deuterium=excluded.deuterium,
-    max_ships=excluded.max_ships,checked_at=excluded.checked_at`)
-    .bind(user.id,planetId,planet.res.metal,planet.res.crystal,planet.res.deut,JSON.stringify(historical),current).run();
-  const next = planet.shipQueue[0];
-  if (next) await db.prepare("INSERT INTO save_queue_checks (user_id,queue_key,started_at) VALUES (?,?,?) ON CONFLICT(user_id,queue_key) DO UPDATE SET started_at=excluded.started_at")
-    .bind(user.id,"s:"+planetIndex,current).run();
+  const spend=await db.prepare("UPDATE wallets SET dark=ROUND(dark-1,6),updated_at=? WHERE user_id=? AND dark>=1").bind(current,user.id).run();
+  if(!spend.meta?.changes){const bal=await db.prepare("SELECT dark FROM wallets WHERE user_id=?").bind(user.id).first<{dark:number}>();return json({error:"Necesitas 1 materia oscura para acelerar la orden.",dark:bal?.dark??0},409);}
+  const balance=(await db.prepare("SELECT dark FROM wallets WHERE user_id=?").bind(user.id).first<{dark:number}>())?.dark??0;
+  planet.fleet[order.id]=(Number(planet.fleet[order.id])||0)+order.n;planet.shipQueue.shift();
+  if(planet.shipQueue.length){let cursor=current;for(const q of planet.shipQueue){q.start=cursor;q.end=cursor+Math.max(1,Number(q.total)||1);cursor=q.end;}}
+  if(!(await writePrizeSave(db,user.id,saved.data,saved.version))){const refunded=await creditDark(db,user.id,1,"Reembolso por conflicto al acelerar astillero");return json({error:"No se pudo guardar la aceleración. La materia oscura fue devuelta.",dark:refunded},409);}
+  const planetId=saveCheckPlanetId(planet),check=await db.prepare("SELECT max_ships FROM save_checks WHERE user_id=? AND planet_id=?").bind(user.id,planetId).first<{max_ships:string}>();
+  let historical:Record<string,number>={};try{historical=JSON.parse(check?.max_ships||"{}");}catch{}
+  historical[order.id]=Math.max(Number(historical[order.id])||0,Number(planet.fleet[order.id])||0);
+  await db.prepare("INSERT INTO save_checks(user_id,planet_id,metal,crystal,deuterium,max_ships,checked_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(user_id,planet_id) DO UPDATE SET metal=excluded.metal,crystal=excluded.crystal,deuterium=excluded.deuterium,max_ships=excluded.max_ships,checked_at=excluded.checked_at").bind(user.id,planetId,planet.res.metal,planet.res.crystal,planet.res.deut,JSON.stringify(historical),current).run();
+  if(planet.shipQueue.length)await db.prepare("INSERT INTO save_queue_checks(user_id,queue_key,started_at) VALUES(?,?,?) ON CONFLICT(user_id,queue_key) DO UPDATE SET started_at=excluded.started_at").bind(user.id,"s:"+planetIndex,current).run();
   else await db.prepare("DELETE FROM save_queue_checks WHERE user_id=? AND queue_key=?").bind(user.id,"s:"+planetIndex).run();
-  await db.prepare("INSERT INTO dark_moves (user_id,delta,reason,balance_after,created_at) VALUES (?,?,?,?,?)")
-    .bind(user.id,-1,"Aceleración de astillero · "+order.id+" x"+order.n,dark,current).run();
-  return json({ok:true,dark,data:JSON.stringify(saved.data),version:saved.version+1,completed:{id:order.id,n:order.n}});
+  await db.prepare("INSERT INTO dark_moves(user_id,delta,reason,balance_after,created_at) VALUES(?,?,?,?,?)").bind(user.id,-1,"Aceleración de astillero · "+order.id+" x"+order.n,balance,current).run();
+  return json({ok:true,dark:balance,data:JSON.stringify(saved.data),version:saved.version+1,completed:{id:order.id,n:order.n}});
 };
 const shipAccelerate: Route = (request, db) => unitAccelerate(request, db, false);
 const defenseAccelerate: Route = (request, db) => unitAccelerate(request, db, true);
