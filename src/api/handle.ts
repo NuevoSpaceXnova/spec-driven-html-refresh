@@ -737,13 +737,17 @@ async function validateBuildQueue(db:DB,userId:string,previous:any,next:any):Pro
  const vip=(await vipUntilFor(db,userId))>Date.now();
  for(let i=0;i<(next.planets||[]).length;i++){
   const old=previous.planets?.[i],p=next.planets[i];if(!old)continue;
-  const oldItems=[old.queue,...(old.queueExtra||[])].filter(Boolean),counts=new Map<string,number>();
-  for(const q of oldItems){const key=String(q.id)+"|"+String(q.total)+"|"+String(q.darkSpendId||"");counts.set(key,(counts.get(key)||0)+1);}
-  const levels={...(p.lvl||{})};
-  for(const q of [p.queue,...(p.queueExtra||[])].filter(Boolean)){
-   const key=String(q.id)+"|"+String(q.total)+"|"+String(q.darkSpendId||""),seen=counts.get(key)||0;
-   if(seen>0)counts.set(key,seen-1);
-   else{const expected=saveLevelBuildSeconds(q.id,(Number(levels[q.id])||0)+1,levels,vip);if(!expected||Math.abs(Number(q.total)-expected)>1)return "El tiempo de construcción no coincide con el cálculo del servidor.";}
+  const oldItems=[old.queue,...(old.queueExtra||[])].filter(Boolean),newItems=[p.queue,...(p.queueExtra||[])].filter(Boolean);
+  const same=(a:any,b:any)=>String(a.id)+"|"+String(a.total)+"|"+String(a.darkSpendId||"")===String(b.id)+"|"+String(b.total)+"|"+String(b.darkSpendId||"");
+  const levels={...(p.lvl||{})};let oldCursor=0,appending=false;
+  for(const q of newItems){
+   let found=-1;for(let j=oldCursor;j<oldItems.length;j++)if(same(oldItems[j],q)){found=j;break;}
+   if(found>=0&&!appending)oldCursor=found+1;
+   else{
+    if(oldItems.some((item:any)=>same(item,q)))return "No se permite reordenar construcciones que ya están en cola.";
+    appending=true;const expected=saveLevelBuildSeconds(q.id,(Number(levels[q.id])||0)+1,levels,vip);
+    if(!expected||Math.abs(Number(q.total)-expected)>1)return "El tiempo de construcción no coincide con el cálculo del servidor.";
+   }
    levels[q.id]=(Number(levels[q.id])||0)+1;
   }
  }
@@ -1077,8 +1081,7 @@ const savePut: Route = async (request, db) => {
   const fleetError = await validateHistoricalFleetGrowth(db, user.id, previous, parsed, checks, currentTime, elapsed);
   if (fleetError) return rejectSave(db, user.id, fleetError);
   const clipped = clipSaveResources(parsed);
-  const vipUntilMs = await vipUntilFor(db,user.id);
-  await normalizeTimedQueueDisplay(db,user.id,parsed,currentTime,undefined,vipUntilMs);
+  await normalizeTimedQueueDisplay(db,user.id,parsed,currentTime);
   const cleanAfterClip = JSON.stringify(parsed);
   const statements: BoundStmt[] = [
     db.prepare("UPDATE saves SET data = ?, version = version + 1, updated_at = ? WHERE user_id = ? AND version = ?")
@@ -1868,7 +1871,7 @@ const buildAccelerate: Route = async (request, db) => {
   const balance=(await db.prepare("SELECT dark FROM wallets WHERE user_id=?").bind(user.id).first<{dark:number}>())?.dark??0;
   const completedId=planet.queue.id;planet.lvl[completedId]=(Number(planet.lvl[completedId])||0)+1;
   planet.queue=(planet.queueExtra||[]).shift()||null;
-  const vipUntilMs=await vipUntilFor(db,user.id);let cursor=Number(saved.data.simSec)||0,realCursor=current;
+  let cursor=Number(saved.data.simSec)||0,realCursor=current;
   const pending=[planet.queue,...(planet.queueExtra||[])].filter(Boolean);
   for(const q of pending){const seconds=Math.max(1,Number(q.total)||saveLevelBuildSeconds(q.id,(Number(planet.lvl?.[q.id])||0)+1,planet.lvl||{}));q.total=seconds;realCursor+=Math.ceil(seconds/3);q.end=cursor+Math.max(0,realCursor-current);cursor=q.end;}
   if(!pending.length)delete planet.queueExtra;
@@ -2373,7 +2376,7 @@ function advanceTimedQueuesChronologically(data:any,clocks:Map<string,number>,fr
  if(toSec>cursor)produceServerSegment(data,toSec-cursor,toSec,vipUntilMs);
  return changed;
 }
-async function normalizeTimedQueueDisplay(db:DB,userId:string,data:any,at:number,provided?:Map<string,number>,vipUntilMs=0):Promise<void>{
+async function normalizeTimedQueueDisplay(db:DB,userId:string,data:any,at:number,provided?:Map<string,number>):Promise<void>{
  let clocks:Map<string,number>;
  if(provided)clocks=provided;else{const rows=await db.prepare("SELECT queue_key,started_at FROM save_queue_checks WHERE user_id=? AND queue_key NOT IN ('clock','sched')").bind(userId).all<{queue_key:string;started_at:number}>();clocks=new Map((rows.results||[]).map(x=>[x.queue_key,Number(x.started_at)] as [string,number]));}
  const sim=Number(data.simSec)||0;
@@ -2407,7 +2410,7 @@ async function processUserTimedState(db:DB,userId:string,at:number,force:boolean
  if(!force&&!dueQueue&&!exp&&!moveDue)return false;
  if(force&&elapsed===0&&!dueQueue&&!exp&&!moveDue)return false;
  advanceTimedQueuesChronologically(data,clocks,fromSec,at,vipUntilMs);
- await normalizeTimedQueueDisplay(db,userId,data,at,clocks,vipUntilMs);
+ await normalizeTimedQueueDisplay(db,userId,data,at,clocks);
  const dataText=JSON.stringify(data),nextVersion=row.version+1;
  const guard="EXISTS (SELECT 1 FROM saves WHERE user_id=? AND version=? AND data=?)";
  const guardArgs=[userId,nextVersion,dataText];
@@ -2431,7 +2434,7 @@ async function processUserTimedState(db:DB,userId:string,at:number,force:boolean
 }
 async function dueTimedWork(db:DB,userId:string,at:number):Promise<boolean>{
  const row=await db.prepare("SELECT data FROM saves WHERE user_id=?").bind(userId).first<{data:string}>();if(!row)return false;let d:any;try{d=JSON.parse(row.data);}catch{return false;}
- const c=await timedClocks(db,userId),vipUntilMs=await vipUntilFor(db,userId);
+ const c=await timedClocks(db,userId);
  for(let i=0;i<(d.planets||[]).length;i++){const p=d.planets[i],b=c.get("b:"+i),s=c.get("s:"+i);
   if(p.queue&&b!=null&&b+Math.ceil(Math.max(1,Number(p.queue.total)||saveLevelBuildSeconds(p.queue.id,(Number(p.lvl?.[p.queue.id])||0)+1,p.lvl||{}))/3)<=at)return true;
   if(p.shipQueue?.length&&s!=null&&s+Math.max(1,Math.ceil(Number(p.shipQueue[0].total)||1))<=at)return true;
