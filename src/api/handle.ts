@@ -1689,6 +1689,54 @@ const buildAccelerate: Route = async (request, db) => {
     .bind(current-Math.ceil(seconds/3)-2,user.id,key).run();
   return json({ok:true,dark:after});
 };
+const shipAccelerate: Route = async (request, db) => {
+  const user = await currentUser(request,db);
+  if (!user) return json({error:"No autorizado"},401);
+  const body = await readJson(request);
+  const planetIndex = Number(body?.planetIndex);
+  if (!Number.isInteger(planetIndex) || planetIndex < 0 || planetIndex >= 20) return json({error:"Planeta no válido."},400);
+  const saved = await readPrizeSave(db,user.id);
+  if (!saved) return json({error:"No se encontró la partida."},404);
+  const planet = saved.data.planets?.[planetIndex];
+  const order = planet?.shipQueue?.[0];
+  if (!order || !SAVE_UNIT_KEYS.includes(order.id) || !Number.isInteger(order.n) || order.n < 1) return json({error:"No hay una orden activa válida en el astillero."},409);
+  const current = now(), currentMs = Date.now();
+  await ensureWallet(db,user.id);
+  const wallet = await db.prepare("SELECT dark FROM wallets WHERE user_id=?").bind(user.id).first<{dark:number}>();
+  if ((wallet?.dark ?? 0) < 1) return json({error:"Necesitas 1 materia oscura para acelerar la orden del astillero.",dark:wallet?.dark??0},409);
+  const spend = await db.prepare("UPDATE wallets SET dark=ROUND(dark-1,6),updated_at=? WHERE user_id=? AND dark>=1").bind(current,user.id).run();
+  if (!spend.meta?.changes) return json({error:"Necesitas 1 materia oscura para acelerar la orden del astillero.",dark:wallet?.dark??0},409);
+  const dark = (wallet?.dark ?? 0)-1;
+  planet.fleet[order.id] = (planet.fleet[order.id] || 0) + order.n;
+  planet.shipQueue.shift();
+  if (planet.shipQueue.length) {
+    let cursor = current;
+    for (const queued of planet.shipQueue) {
+      queued.start = cursor;
+      queued.end = cursor + Math.max(1,Number(queued.total)||1);
+      cursor = queued.end;
+    }
+  }
+  if (!(await writePrizeSave(db,user.id,saved.data,saved.version))) {
+    const refunded = await creditDark(db,user.id,1,"Reembolso por conflicto al acelerar astillero");
+    return json({error:"No se pudo guardar la aceleración. La materia oscura fue devuelta.",dark:refunded},409);
+  }
+  const planetId = saveCheckPlanetId(planet);
+  const check = await db.prepare("SELECT max_ships FROM save_checks WHERE user_id=? AND planet_id=?").bind(user.id,planetId).first<{max_ships:string}>();
+  let historical: Record<string,number> = {};
+  try { historical = check ? JSON.parse(check.max_ships || "{}") : {}; } catch { historical = {}; }
+  historical[order.id] = Math.max(historical[order.id]||0,planet.fleet[order.id]||0);
+  await db.prepare("UPDATE save_checks SET max_ships=?,checked_at=? WHERE user_id=? AND planet_id=?")
+    .bind(JSON.stringify(historical),current,user.id,planetId).run();
+  const next = planet.shipQueue[0];
+  if (next) await db.prepare("INSERT INTO save_queue_checks (user_id,queue_key,started_at) VALUES (?,?,?) ON CONFLICT(user_id,queue_key) DO UPDATE SET started_at=excluded.started_at")
+    .bind(user.id,"s:"+planetIndex,current).run();
+  else await db.prepare("DELETE FROM save_queue_checks WHERE user_id=? AND queue_key=?").bind(user.id,"s:"+planetIndex).run();
+  await db.prepare("INSERT INTO dark_moves (user_id,delta,reason,balance_after,created_at) VALUES (?,?,?,?,?)")
+    .bind(user.id,-1,"Aceleración de astillero · "+order.id+" x"+order.n,dark,current).run();
+  return json({ok:true,dark,data:JSON.stringify(saved.data),version:saved.version+1,completed:{id:order.id,n:order.n}});
+};
+
 const fleetAction: Route = async (request, db) => {
   const user = await currentUser(request, db);
   if (!user) return json({error:"No autorizado"},401);
@@ -1751,6 +1799,7 @@ const ROUTES: Record<string, Route> = {
   "POST /api/vip/buy": vipBuy,
   "POST /api/expedition/roll": expeditionRoll,
   "POST /api/fleet/action": fleetAction,
+  "POST /api/ship/accelerate": shipAccelerate,
   "GET /api/admin/reserves": reservesGet,
   "POST /api/prizes/lookup": prizeLookup,
   "POST /api/prizes/grant": prizeGrant,
