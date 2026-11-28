@@ -3141,11 +3141,14 @@ async function upgrade(id){
 }
 // Cancela la construcción en curso y devuelve los recursos
 async function accelerateBuild(id){
-  const P = activePlanet();
+  const P = activePlanet(), planetIndex = state.active;
   if (!P.queue || P.queue.id !== id || state.accelerating) return;
   state.accelerating = true;
   try {
-    if (!(await walletDarkSpend(1, 'Aceleración de construcción · ' + id))) return;
+    const r = await fetch('/api/build/accelerate', {method:'POST', credentials:'same-origin', headers:{'Content-Type':'application/json'}, body:JSON.stringify({id, planetIndex})}).catch(() => null);
+    const d = r ? await r.json().catch(() => ({})) : {};
+    if (typeof d.dark === 'number') state.dark = d.dark;
+    if (!r || !r.ok) { setStatus(d.error || 'No se pudo acelerar la construcción.', true); return; }
     P.queue.end = state.simSec; P.queue.total = 0;
     saveGame(); await pushCloud(); processQueues(); refresh();
     setStatus('Construcción completada al instante.');
