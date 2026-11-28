@@ -1822,7 +1822,7 @@ const buildAccelerate: Route = async (request, db) => {
     .bind(current-Math.ceil(seconds/3)-2,user.id,key).run();
   return json({ok:true,dark:after});
 };
-const shipAccelerate: Route = async (request, db) => {
+const unitAccelerate = async (request: Request, db: DB, defenseOnly = false): Promise<Response> => {
   const user = await currentUser(request,db);
   if (!user) return json({error:"No autorizado"},401);
   const body = await readJson(request);
@@ -1832,7 +1832,11 @@ const shipAccelerate: Route = async (request, db) => {
   if (!saved) return json({error:"No se encontró la partida."},404);
   const planet = saved.data.planets?.[planetIndex];
   const order = planet?.shipQueue?.[0];
-  if (!order || !SAVE_UNIT_KEYS.includes(order.id) || !Number.isInteger(order.n) || order.n < 1) return json({error:"No hay una orden activa válida en el astillero."},409);
+  const defenseIds = ["lm","ll","lg","gc","ci","cpl","cs","cg","mi"];
+  if (!order || !SAVE_UNIT_KEYS.includes(order.id) || !Number.isInteger(order.n) || order.n < 1
+    || (defenseOnly ? !defenseIds.includes(order.id) : defenseIds.includes(order.id))) {
+    return json({error:defenseOnly ? "No hay una orden activa válida de defensas planetarias." : "No hay una orden activa válida de naves en el astillero."},409);
+  }
   const current = now(), currentMs = Date.now();
   await ensureWallet(db,user.id);
   const wallet = await db.prepare("SELECT dark FROM wallets WHERE user_id=?").bind(user.id).first<{dark:number}>();
@@ -1872,6 +1876,8 @@ const shipAccelerate: Route = async (request, db) => {
     .bind(user.id,-1,"Aceleración de astillero · "+order.id+" x"+order.n,dark,current).run();
   return json({ok:true,dark,data:JSON.stringify(saved.data),version:saved.version+1,completed:{id:order.id,n:order.n}});
 };
+const shipAccelerate: Route = (request, db) => unitAccelerate(request, db, false);
+const defenseAccelerate: Route = (request, db) => unitAccelerate(request, db, true);
 
 const SERVER_PLANET_NAMES = ["Nyx","Brenna","Hadar","Kessel","Orbis","Tarsa","Vael","Oriax"];
 const SERVER_PLAYERS = ["Orión_77","NovaKai","Ferrum_X","Lyra Nocturna","Sigma-9","Kael Vorn","ZeroDelta","Mirai_Q","Aster Ron","Tauro Prime","Vexa_12","Helio Dorn"];
@@ -2230,6 +2236,7 @@ const ROUTES: Record<string, Route> = {
   "POST /api/fleet/return": fleetReturn,
   "POST /api/fleet/hostile-resolve": fleetHostileResolve,
   "POST /api/ship/accelerate": shipAccelerate,
+  "POST /api/defense/accelerate": defenseAccelerate,
   "GET /api/admin/reserves": reservesGet,
   "POST /api/prizes/lookup": prizeLookup,
   "POST /api/prizes/grant": prizeGrant,
