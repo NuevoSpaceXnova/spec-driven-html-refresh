@@ -966,6 +966,7 @@ function validateServerOwnedActions(previous:any,next:any):string|null{
 const savePut: Route = async (request, db) => {
   const user = await currentUser(request, db);
   if (!user) return json({ error: "No autorizado" }, 401);
+  await processUserTimedState(db, user.id, now(), false);
   const body = await readJson(request);
   const data = typeof body?.data === "string" ? body.data : "";
   const version = body?.version;
@@ -996,6 +997,7 @@ const savePut: Route = async (request, db) => {
       }
       await db.prepare("DELETE FROM save_queue_checks WHERE user_id = ?").bind(user.id).run();
       await syncQueueChecks(db, user.id, null, parsed, now());
+      await db.prepare("INSERT INTO save_queue_checks(user_id,queue_key,started_at) VALUES(?,'clock',?) ON CONFLICT(user_id,queue_key) DO UPDATE SET started_at=excluded.started_at").bind(user.id,now()).run();
     } catch { return rejectSave(db, user.id, "No se pudo crear la partida inicial.", 409); }
     return json({ ok: true, version: 1 });
   }
@@ -1017,6 +1019,9 @@ const savePut: Route = async (request, db) => {
   const darkError = await validateDarkProgression(db, user.id, previous, parsed);
   if (darkError) return rejectSave(db, user.id, darkError);
   const currentTime = now();
+  const serverClock = await db.prepare("SELECT started_at FROM save_queue_checks WHERE user_id=? AND queue_key='clock'").bind(user.id).first<{started_at:number}>();
+  const clockBase = Number(serverClock?.started_at || current.updated_at || currentTime);
+  parsed.simSec = (Number(previous.simSec)||0) + Math.max(0,currentTime-clockBase);
   const elapsed = checkRows.results?.length ? Math.max(0, currentTime - Math.min(...checkRows.results.map((r: any) => r.checked_at))) : 0;
   const timedError = await validateTimedGrowth(db, user.id, previous, parsed, currentTime);
   if (timedError) return rejectSave(db, user.id, timedError);
@@ -1054,7 +1059,8 @@ const savePut: Route = async (request, db) => {
     return json({ error: "Conflicto", data: latest?.data ?? null, version: latest?.version ?? 0 }, 409);
   }
   await syncResearchQueue(db, user.id, previous, parsed, currentTime);
-  await syncQueueChecks(db, user.id, previous, parsed, now());
+  await syncQueueChecks(db, user.id, previous, parsed, currentTime);
+  await db.prepare("INSERT INTO save_queue_checks(user_id,queue_key,started_at) VALUES(?,'clock',?) ON CONFLICT(user_id,queue_key) DO UPDATE SET started_at=excluded.started_at").bind(user.id,currentTime).run();
   return json({ ok: true, version: version + 1, clipped, resources: parsed.planets.map((p: any) => ({metal:p.res.metal, crystal:p.res.crystal, deut:p.res.deut})) });
 };
 
