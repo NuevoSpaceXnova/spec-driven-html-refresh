@@ -1461,7 +1461,7 @@ const expeditionRoll: Route = async (request, db) => {
     return json({...payload,dark,accelerated:true},claimed.status);
   }
 
-  if (action !== "claim") return json({ error: "Acción no válida" }, 400);
+  if (action !== "claim" && action !== "accelerated-claim") return json({ error: "Acción no válida" }, 400);
   const expeditionId = String(body?.expeditionId ?? "");
   if (!expeditionId || expeditionId.length > 64) return json({ error: "Expedición no válida" }, 400);
   const expedition = await db.prepare("SELECT id, started_at, ends_at, rolled_at FROM expeditions WHERE id = ? AND user_id = ?")
