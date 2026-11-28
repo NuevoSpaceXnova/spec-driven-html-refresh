@@ -983,8 +983,8 @@ const savePut: Route = async (request, db) => {
   stripAuthoritativeSaveFields(parsed);
   const cleanData = JSON.stringify(parsed);
   if (cleanData.length > MAX_SAVE_CHARS) return rejectSave(db, user.id, "Partida demasiado grande después de normalizar.", 400);
-  const current = await db.prepare("SELECT data, version FROM saves WHERE user_id = ?").bind(user.id)
-    .first<{ data: string; version: number }>();
+  const current = await db.prepare("SELECT data, version, updated_at FROM saves WHERE user_id = ?").bind(user.id)
+    .first<{ data: string; version: number; updated_at: number }>();
   const checkRows = await db.prepare("SELECT planet_id, metal, crystal, deuterium, max_ships, checked_at FROM save_checks WHERE user_id = ?")
     .bind(user.id).all<{ planet_id: string; metal: number; crystal: number; deuterium: number; max_ships: string; checked_at: number }>();
   const checks = new Map((checkRows.results || []).map((row: any) => [row.planet_id, row]));
