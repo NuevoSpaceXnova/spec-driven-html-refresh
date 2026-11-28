@@ -1481,9 +1481,10 @@ const expeditionRoll: Route = async (request, db) => {
       expiredFlights.splice(expiredIndex,1);expiredSave.data.expFlights=expiredFlights;
     }
     const expiredAt=current;
+    const expiredText=JSON.stringify(expiredSave.data);
     const batch=await db.batch([
-      db.prepare("UPDATE saves SET data=?,version=version+1,updated_at=? WHERE user_id=? AND version=?").bind(JSON.stringify(expiredSave.data),expiredAt,user.id,expiredSave.version),
-      db.prepare("UPDATE expeditions SET rolled_at=? WHERE id=? AND user_id=? AND rolled_at IS NULL").bind(expiredAt,expeditionId,user.id)
+      db.prepare("UPDATE saves SET data=?,version=version+1,updated_at=? WHERE user_id=? AND version=? AND EXISTS(SELECT 1 FROM expeditions WHERE id=? AND user_id=? AND rolled_at IS NULL AND ends_at<=?)").bind(expiredText,expiredAt,user.id,expiredSave.version,expeditionId,user.id,expiredAt),
+      db.prepare("UPDATE expeditions SET rolled_at=? WHERE id=? AND user_id=? AND rolled_at IS NULL AND EXISTS(SELECT 1 FROM saves WHERE user_id=? AND version=? AND data=?)").bind(expiredAt,expeditionId,user.id,user.id,expiredSave.version+1,expiredText)
     ]);
     if(!batch[0]?.meta?.changes||!batch[1]?.meta?.changes)return json({error:"Conflicto al recuperar la expedición caducada."},409);
     return json({ok:true,expired:true,data:JSON.stringify(expiredSave.data),version:expiredSave.version+1,result:{event:"expired",found:{metal:0,crystal:0,deut:0,ships:0,token:0,dark:0}}});
@@ -1551,11 +1552,12 @@ const expeditionRoll: Route = async (request, db) => {
   if(Math.random()<EXP_CHANCE.token*mul) found.token=await takeFromReserve(db,"token");
   if(Math.random()<EXP_CHANCE.dark*mul) found.dark=await takeFromReserve(db,"dark");
   const claimAt=current;
+  const claimText=JSON.stringify(saved.data);
   const results=await db.batch([
-    db.prepare("UPDATE saves SET data=?,version=version+1,updated_at=? WHERE user_id=? AND version=?")
-      .bind(JSON.stringify(saved.data),claimAt,user.id,saved.version),
-    db.prepare("UPDATE expeditions SET rolled_at=? WHERE id=? AND user_id=? AND rolled_at IS NULL AND ends_at<=? AND ends_at>?")
-      .bind(claimAt,expeditionId,user.id,claimAt,claimAt-EXPEDITION_EXPIRY_SECONDS)
+    db.prepare("UPDATE saves SET data=?,version=version+1,updated_at=? WHERE user_id=? AND version=? AND EXISTS(SELECT 1 FROM expeditions WHERE id=? AND user_id=? AND rolled_at IS NULL AND ends_at<=? AND ends_at>?)")
+      .bind(claimText,claimAt,user.id,saved.version,expeditionId,user.id,claimAt,claimAt-EXPEDITION_EXPIRY_SECONDS),
+    db.prepare("UPDATE expeditions SET rolled_at=? WHERE id=? AND user_id=? AND rolled_at IS NULL AND ends_at<=? AND ends_at>? AND EXISTS(SELECT 1 FROM saves WHERE user_id=? AND version=? AND data=?)")
+      .bind(claimAt,expeditionId,user.id,claimAt,claimAt-EXPEDITION_EXPIRY_SECONDS,user.id,saved.version+1,claimText)
   ]);
   if(!results[0]?.meta?.changes||!results[1]?.meta?.changes) return json({error:"Conflicto al resolver la expedición. Actualiza la partida e inténtalo de nuevo."},409);
   const balance=found.token>0?await creditToken(db,user.id,found.token,"Hallazgo de expedición"):await ensureWallet(db,user.id);
