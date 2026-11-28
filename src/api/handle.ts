@@ -1527,6 +1527,37 @@ const prizeStorage: Route = async (request, db, env) => {
   return json({ ok: true, cap, clipped });
 };
 
+// Ajusta cualquier nivel de edificio o tecnología desde Asignar premios.
+const prizeBuilding: Route = async (request, db, env) => {
+  const gate = await prizeGate(request, db, env);
+  if ("res" in gate) return gate.res;
+  if (!(await prizesEnabled(db))) return json({ error: "Los premios están desactivados" }, 403);
+  const body = await readJson(request);
+  const target = await prizeTarget(db, normEmail(body?.email));
+  if (!target) return json({ error: "No hay ninguna cuenta con ese correo" }, 404);
+  const key = String(body?.kind ?? "");
+  const planetIndex = Number(body?.planetIndex);
+  const level = Number(body?.level);
+  if (!SAVE_LEVEL_KEYS.includes(key)) return json({ error: "Edificio o tecnología no válido" }, 400);
+  if (!Number.isInteger(planetIndex) || planetIndex < 0) return json({ error: "Planeta no válido" }, 400);
+  if (!Number.isInteger(level) || level < 0 || level > PRIZE_MAX_LEVEL) return json({ error: "Nivel no válido" }, 400);
+  const save = await readPrizeSave(db, target.id);
+  if (!save || !Array.isArray(save.data.planets) || !save.data.planets[planetIndex]) {
+    return json({ error: "No existe ese planeta en la partida." }, 404);
+  }
+  const techKeys = ["en","cm","bl","es","cp","ap","lz","io","pl","im","hd","hy","gv"];
+  if (techKeys.includes(key)) {
+    save.data.planets.forEach((p: any) => { if (!p.moon) p.lvl = { ...(p.lvl || {}), [key]: level }; });
+  } else {
+    const p = save.data.planets[planetIndex];
+    p.lvl = { ...(p.lvl || {}), [key]: level };
+  }
+  if (!(await writePrizeSaveAndLog(db, target.id, save.data, save.version, "edificio:" + key + ":" + planetIndex, level, "Nivel asignado desde administración", gate.user.email))) {
+    return json({ error: "La partida cambió al mismo tiempo. Inténtalo de nuevo." }, 409);
+  }
+  return json({ ok: true });
+};
+
 const prizeLog: Route = async (request, db, env) => {
   const gate = await prizeGate(request, db, env);
   if ("res" in gate) return gate.res;
@@ -1560,7 +1591,7 @@ const ROUTES: Record<string, Route> = {
   "GET /api/admin/reserves": reservesGet,
   "POST /api/prizes/lookup": prizeLookup,
   "POST /api/prizes/grant": prizeGrant,
-  "POST /api/prizes/storage": prizeStorage,
+  "POST /api/prizes/storage": prizeStorage,\n  "POST /api/prizes/building": prizeBuilding,
   "GET /api/prizes/log": prizeLog,
   "POST /api/prizes/toggle": prizeToggle,
   "POST /api/admin/reserves": reservesSet,
