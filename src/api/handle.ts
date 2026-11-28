@@ -1246,30 +1246,41 @@ const expeditionRoll: Route = async (request, db) => {
   const current = now();
 
   if (action === "start") {
-    await db.prepare("DELETE FROM expeditions WHERE rolled_at IS NOT NULL AND rolled_at < ?")
-      .bind(current - 7 * 24 * 60 * 60).run();
-    await db.prepare("DELETE FROM expeditions WHERE user_id = ? AND rolled_at IS NULL AND ends_at <= ?")
-      .bind(user.id, current - EXPEDITION_EXPIRY_SECONDS).run();
-    const open = await db.prepare("SELECT id FROM expeditions WHERE user_id = ? AND rolled_at IS NULL")
-      .bind(user.id).first<{ id: string }>();
-    if (open) return json({ error: "Ya tienes una expedición sin reclamar." }, 429);
-    const origin = parseCoords(body?.origin);
-    const target = parseCoords(body?.target);
-    const speed = Number(body?.speed);
-    if (!origin || !target || target.p !== 16) return json({ error: "Destino no válido. Usa galaxia:sistema:16." }, 400);
-    if (target.g < 1 || target.g > EXPEDITION_GALAXIES || target.s < 1 || target.s > EXPEDITION_SYSTEMS) {
-      return json({ error: "Esa coordenada no existe en el universo." }, 400);
+    await db.prepare("DELETE FROM expeditions WHERE rolled_at IS NOT NULL AND rolled_at < ?").bind(current-7*24*60*60).run();
+    await db.prepare("DELETE FROM expeditions WHERE user_id = ? AND rolled_at IS NULL AND ends_at <= ?").bind(user.id,current-EXPEDITION_EXPIRY_SECONDS).run();
+    const open=await db.prepare("SELECT id FROM expeditions WHERE user_id=? AND rolled_at IS NULL").bind(user.id).first<{id:string}>();
+    if(open)return json({error:"Ya tienes una expedición sin reclamar."},429);
+    const origin=parseCoords(body?.origin),target=parseCoords(body?.target);
+    if(!origin||!target||target.p!==16)return json({error:"Destino no válido. Usa galaxia:sistema:16."},400);
+    if(target.g<1||target.g>EXPEDITION_GALAXIES||target.s<1||target.s>EXPEDITION_SYSTEMS)return json({error:"Esa coordenada no existe en el universo."},400);
+    const planetIndex=Number(body?.planetIndex),saved=await readPrizeSave(db,user.id);
+    if(!saved)return json({error:"No se encontró la partida."},404);
+    const planet=saved.data.planets?.[planetIndex];
+    if(!Number.isInteger(planetIndex)||planetIndex<0||!planet||String(planet.coords||"")!==String(body?.origin))return json({error:"Planeta de origen no válido."},409);
+    const level=Math.max(0,...(saved.data.planets||[]).filter((p:any)=>!p.moon).map((p:any)=>Number(p.lvl?.ap)||0));
+    if(level<1)return json({error:"Requiere Astrofísica nivel 1."},409);
+    const selected=body?.sel||{},allowed=["nc","cz","cr","sp"],sel:Record<string,number>={};
+    let total=0,speed=Infinity;
+    const speeds:Record<string,number>={cz:12500,nc:7500,cr:15000,sp:100000};
+    for(const key of allowed){
+      const n=Number(selected[key]||0),available=Number(planet.fleet?.[key]||0);
+      if(!Number.isInteger(n)||n<0||n>available)return json({error:"No tienes suficientes naves para esa expedición."},409);
+      sel[key]=n;total+=n;if(n>0)speed=Math.min(speed,speeds[key]);
     }
-    if (!(speed > 0) || speed > 1e9) return json({ error: "Velocidad de la flota no válida." }, 400);
-    const endsAt = current + 2 * expeditionLegSeconds(expeditionDistance(origin, target), speed);
-    const id = crypto.randomUUID();
-    try {
-      await db.prepare("INSERT INTO expeditions (id, user_id, started_at, ends_at, rolled_at) VALUES (?, ?, ?, ?, NULL)")
-        .bind(id, user.id, current, endsAt).run();
-    } catch {
-      return json({ error: "Ya tienes una expedición sin reclamar." }, 429);
-    }
-    return json({ ok: true, expeditionId: id, endsAt: endsAt * 1000 }, 201);
+    if(total<1)return json({error:"Selecciona al menos una nave del hangar."},400);
+    const endsAt=current+2*expeditionLegSeconds(expeditionDistance(origin,target),speed);
+    const id=crypto.randomUUID(),currentMs=Date.now();
+    for(const key of allowed)planet.fleet[key]=Math.max(0,Number(planet.fleet[key]||0)-sel[key]);
+    const flight={id,endsAt:endsAt*1000,target:String(body.target),sel,total,L:level,planetIndex};
+    saved.data.expFlights=Array.isArray(saved.data.expFlights)?saved.data.expFlights:[];
+    saved.data.expFlights.push(flight);
+    const batch=await db.batch([
+      db.prepare("UPDATE saves SET data=?,version=version+1,updated_at=? WHERE user_id=? AND version=?").bind(JSON.stringify(saved.data),current,user.id,saved.version),
+      db.prepare("INSERT INTO expeditions (id,user_id,started_at,ends_at,rolled_at) SELECT ?,?,?,?,NULL WHERE EXISTS (SELECT 1 FROM saves WHERE user_id=? AND version=?)")
+        .bind(id,user.id,current,endsAt,user.id,saved.version+1)
+    ]);
+    if(!batch[0]?.meta?.changes||!batch[1]?.meta?.changes)return json({error:"No se pudo confirmar el lanzamiento. Actualiza la partida e inténtalo de nuevo."},409);
+    return json({ok:true,expeditionId:id,endsAt:endsAt*1000,data:JSON.stringify(saved.data),version:saved.version+1},201);
   }
 
   if (action === "cancel" || action === "accelerate") {
