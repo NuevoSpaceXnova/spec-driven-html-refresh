@@ -941,7 +941,7 @@ function validateServerOwnedActions(previous:any,next:any):string|null{
   if(!move||move.owner!=="own"||!managed.includes(String(move.mission))||oldIds.has(move.id))continue;
   if(move.phase!=="out"||!Number.isInteger(move.planet)||move.planet<0||move.planet>=next.planets.length||!Number.isFinite(move.startAt)||!Number.isFinite(move.endAt)||move.endAt<=Date.now()||move.startAt>Date.now()+30000)return "Orden de flota no válida.";
   const local=["attack","recycle","spy"].includes(move.mission);
-  if(local&&!/^\\d+:\\d+:\\d+$/.test(String(move.target||"")))return "Coordenadas de misión no válidas.";
+  if(local&&!/^\d+:\d+:\d+$/.test(String(move.target||"")))return "Coordenadas de misión no válidas.";
   if(!local&&(!Number.isInteger(move.targetIdx)||move.targetIdx<0||move.targetIdx>=next.planets.length||move.targetIdx===move.planet))return "Destino propio de misión no válido.";
   if(!move.fleet||typeof move.fleet!=="object")return "Composición de flota no válida.";
   let total=0;spent[move.planet]=spent[move.planet]||{};
@@ -1895,7 +1895,7 @@ function serverRng(seed:number):()=>number{
   return ()=>{a=(a+0x6D2B79F5)|0;let t=Math.imul(a^(a>>>15),1|a);t=(t+Math.imul(t^(t>>>7),61|t))^t;return ((t^(t>>>14))>>>0)/4294967296;};
 }
 function serverPlanet(id:string):any|null{
-  const m=/^(\\d+):(\\d+):(\\d+)$/.exec(id);
+  const m=/^(\d+):(\d+):(\d+)$/.exec(id);
   if(!m)return null;
   const g=Number(m[1]),s=Number(m[2]),p=Number(m[3]);
   if(g<1||g>9||s<1||s>499||p<1||p>15)return null;
@@ -1957,7 +1957,7 @@ const fleetResolve:Route=async(request,db)=>{
   if(instant&&(!origin||!Number.isInteger(planetIndex)||planetIndex<0||planetIndex>=20))return json({error:"Planeta de origen no válido."},400);
   const targetId=String(move.target||"");
   if(!instant&&move.mission==="recycle"){
-    if(!/^\\d+:\\d+:\\d+$/.test(targetId)||!Number.isInteger(move.fleet?.rc)||move.fleet.rc<1)return json({error:"Orden de reciclaje no válida."},409);
+    if(!/^\d+:\d+:\d+$/.test(targetId)||!Number.isInteger(move.fleet?.rc)||move.fleet.rc<1)return json({error:"Orden de reciclaje no válida."},409);
     const debris=saved.data.debris||{},field=debris[targetId];
     const capacity=Number(move.fleet.rc)*20000*(1+0.05*Math.max(0,...(saved.data.planets||[]).filter((p:any)=>!p.moon).map((p:any)=>Number(p.lvl?.hy)||0)));
     const total=Math.max(0,Number(field?.metal)||0)+Math.max(0,Number(field?.crystal)||0),take=Math.min(total,capacity);
