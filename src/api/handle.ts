@@ -1726,8 +1726,11 @@ const shipAccelerate: Route = async (request, db) => {
   let historical: Record<string,number> = {};
   try { historical = check ? JSON.parse(check.max_ships || "{}") : {}; } catch { historical = {}; }
   historical[order.id] = Math.max(historical[order.id]||0,planet.fleet[order.id]||0);
-  await db.prepare("UPDATE save_checks SET max_ships=?,checked_at=? WHERE user_id=? AND planet_id=?")
-    .bind(JSON.stringify(historical),current,user.id,planetId).run();
+  await db.prepare(`INSERT INTO save_checks (user_id,planet_id,metal,crystal,deuterium,max_ships,checked_at)
+    VALUES (?,?,?,?,?,?,?) ON CONFLICT(user_id,planet_id) DO UPDATE SET
+    metal=excluded.metal,crystal=excluded.crystal,deuterium=excluded.deuterium,
+    max_ships=excluded.max_ships,checked_at=excluded.checked_at`)
+    .bind(user.id,planetId,planet.res.metal,planet.res.crystal,planet.res.deut,JSON.stringify(historical),current).run();
   const next = planet.shipQueue[0];
   if (next) await db.prepare("INSERT INTO save_queue_checks (user_id,queue_key,started_at) VALUES (?,?,?) ON CONFLICT(user_id,queue_key) DO UPDATE SET started_at=excluded.started_at")
     .bind(user.id,"s:"+planetIndex,current).run();
