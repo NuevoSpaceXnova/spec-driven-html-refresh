@@ -718,6 +718,26 @@ function serverShipBuildSeconds(id:string,quantity:number,levels:any,vip:boolean
  const unit=(cost[0]+cost[1])/(.7*(1+.5*(Math.max(1,Number(levels?.sy)||1)-1)));
  return Math.max(10,Math.round(unit/(vip?1.5:1)))*quantity;
 }
+async function validateBuildQueue(db:DB,userId:string,previous:any,next:any):Promise<string>{
+ const vip=(await vipUntilFor(db,userId))>Date.now();
+ for(let i=0;i<(next.planets||[]).length;i++){
+  const old=previous.planets?.[i]||{queue:null,queueExtra:[]},p=next.planets[i];
+  const oldItems=[old.queue,...(old.queueExtra||[])].filter(Boolean),newItems=[p.queue,...(p.queueExtra||[])].filter(Boolean);
+  const same=(a:any,b:any)=>String(a.id)+"|"+String(a.total)+"|"+String(a.darkSpendId||"")===String(b.id)+"|"+String(b.total)+"|"+String(b.darkSpendId||"");
+  const levels={...(p.lvl||{})};let oldCursor=0,appending=false;
+  for(const q of newItems){
+   let found=-1;for(let j=oldCursor;j<oldItems.length;j++)if(same(oldItems[j],q)){found=j;break;}
+   if(found>=0&&!appending)oldCursor=found+1;
+   else{
+    if(oldItems.some((item:any)=>same(item,q)))return "No se permite reordenar construcciones que ya están en cola.";
+    appending=true;const expected=saveLevelBuildSeconds(q.id,(Number(levels[q.id])||0)+1,levels,vip);
+    if(!expected||Math.abs(Number(q.total)-expected)>1)return "El tiempo de construcción no coincide con el cálculo del servidor.";
+   }
+   levels[q.id]=(Number(levels[q.id])||0)+1;
+  }
+ }
+ return "";
+}
 async function validateShipQueue(db:DB,userId:string,previous:any,next:any):Promise<string>{
  const vip=(await vipUntilFor(db,userId))>Date.now();
  for(let i=0;i<(next.planets||[]).length;i++){
