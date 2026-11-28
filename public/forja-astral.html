@@ -3117,7 +3117,11 @@ async function accelerateResearch(id,target){
     const r=await fetch('/api/research/accelerate',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,target})}).catch(()=>null);
     const d=r?await r.json().catch(()=>({})):{}; if(typeof d.dark==='number') state.dark=d.dark;
     if(!r || !r.ok){setStatus(d.error || 'No se pudo acelerar.',true);return;}
-    q.end=Math.floor(Date.now()/1000)-1; processQueues(); saveGame(); await pushCloud(); refresh(); setStatus('Investigación completada al instante.');
+    q.end=Math.floor(Date.now()/1000)-1;
+    processQueues();
+    saveGame();
+    if (!(await pushCloud())) { await pullCloud(); setStatus('El servidor no confirmó la investigación. Se restauró el estado guardado.',true); return; }
+    refresh(); setStatus('Investigación completada y sincronizada con el servidor.');
   } finally {state.accelerating=false;}
 }
 async function upgrade(id){
@@ -3162,8 +3166,11 @@ async function accelerateBuild(id){
     if (typeof d.dark === 'number') state.dark = d.dark;
     if (!r || !r.ok) { setStatus(d.error || 'No se pudo acelerar la construcción.', true); return; }
     P.queue.end = state.simSec; P.queue.total = 0;
-    saveGame(); await pushCloud(); processQueues(); refresh();
-    setStatus('Construcción completada al instante.');
+    processQueues();
+    saveGame();
+    if (!(await pushCloud())) { await pullCloud(); setStatus('El servidor no confirmó la construcción. Se restauró el estado guardado.', true); return; }
+    refresh();
+    setStatus('Construcción completada y sincronizada con el servidor.');
   } finally { state.accelerating = false; }
 }
 async function cancelBuild(){
