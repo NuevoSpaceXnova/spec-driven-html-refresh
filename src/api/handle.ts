@@ -2385,6 +2385,7 @@ async function processUserTimedState(db:DB,userId:string,at:number,force:boolean
  }
  const firstResearch=data.resQueue?.[0];if(firstResearch){const start=clocks.get(researchQueueKey(firstResearch.id,firstResearch.target));if(start!=null&&start+researchSeconds(firstResearch.id,firstResearch.target)<=at)dueQueue=true;}
  if(!force&&!dueQueue&&!exp&&!moveDue)return false;
+ if(force&&elapsed===0&&!dueQueue&&!exp&&!moveDue)return false;
  const vipUntilMs=await vipUntilFor(db,userId);
  advanceTimedQueuesChronologically(data,clocks,fromSec,at,vipUntilMs);
  await normalizeTimedQueueDisplay(db,userId,data,at,clocks);
