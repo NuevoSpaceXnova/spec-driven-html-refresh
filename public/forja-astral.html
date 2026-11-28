@@ -5241,10 +5241,10 @@ function valueOf(key){
     case 'eProd':   return fmt(e.prod);
     case 'eCons':   return fmt(e.cons);
     case 'fields':  return fmt(usedFields(P)) + ' / ' + fmt(maxFields(P));
-    case 'lvl':     return 'Nivel ' + (ITEMS[a] && ITEMS[a].view === 'research' ? maxTechLevel(a) : (L[a] || 0));
+    case 'lvl':     return 'Nivel ' + (TECH_KEYS.includes(a) ? maxTechLevel(a) : (L[a] || 0));
     case 'resqueue': { const t = Math.floor(Date.now() / 1000); return state.resQueue.length ? state.resQueue.map(x => ITEMS[x.id].name + ' nivel ' + x.target + ' · ' + mmss(Math.max(0, x.end - t))).join(' · ') : 'Sin investigaciones en curso.'; }
-    case 'dmcost':  { const level = ITEMS[a] && ITEMS[a].view === 'research' ? resTargetOf(a) : (L[a] || 0) + 1; const v = dmCost(a, level); return v ? fmt(state.dark) + '/' + fmt(v) : '—'; }
-    case 'cost':    { const level = ITEMS[a] && ITEMS[a].view === 'research' ? resTargetOf(a) : (L[a] || 0) + 1; return fmt(state.res[b] || 0) + '/' + fmt(costOf(a, level)[b]); }
+    case 'dmcost':  { const level = TECH_KEYS.includes(a) ? resTargetOf(a) : (L[a] || 0) + 1; const v = dmCost(a, level); return v ? fmt(state.dark) + '/' + fmt(v) : '—'; }
+    case 'cost':    { const level = TECH_KEYS.includes(a) ? resTargetOf(a) : (L[a] || 0) + 1; return fmt(state.res[b] || 0) + '/' + fmt(costOf(a, level)[b]); }
     case 'hourly': {
       const r = rates();
       let v = r[a];
@@ -5340,7 +5340,7 @@ function refresh(){
   });
   document.querySelectorAll('[data-dmrow]').forEach(row => {
     const id = row.dataset.dmrow;
-    row.classList.toggle('lack', state.dark < dmCost(id, (state.lvl[id] || 0) + 1));
+    row.classList.toggle('lack', state.dark < dmCost(id, TECH_KEYS.includes(id) ? resTargetOf(id) : (state.lvl[id] || 0) + 1));
   });
   refreshBuildButtons();
   const shq = document.getElementById('shipq');
