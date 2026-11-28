@@ -969,7 +969,14 @@ async function validateDarkProgression(db: DB, userId: string, previous: any, ne
 }
 const saveGet: Route = async (request, db) => {
   const sessionUser = await currentUser(request, db);
-  if (sessionUser) await processUserTimedState(db, sessionUser.id, now(), true);
+  if (sessionUser) {
+    const current = now();
+    await processUserTimedState(db, sessionUser.id, current, true);
+    // Recuperación al volver al juego: aunque un Cron anterior haya fallado,
+    // los ataques, expediciones, misiones y retornos vencidos se resuelven aquí.
+    if (await dueTimedWork(db, sessionUser.id, now())) await runDueRoutes(db, sessionUser.id);
+    await processUserTimedState(db, sessionUser.id, now(), true);
+  }
   const user = await currentUser(request, db);
   if (!user) return json({ error: "No autorizado" }, 401);
   const row = await db.prepare("SELECT data, version FROM saves WHERE user_id = ?").bind(user.id)
