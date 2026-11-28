@@ -3726,21 +3726,52 @@ async function recallMove(id){
   setStatus('Flota retirada por el servidor. Naves y carga recuperadas.');
 }
 // Llegada de flotas: misiones de ida, regreso, hostiles y pruebas
-function checkMoves(){
-  const now = Date.now();
-  if (state.vacation) state.moves = state.moves.filter(m => m.owner !== 'enemy');
-  const done = state.moves.filter(m => m.endAt <= now);
-  if (!done.length) return;
-  const removed = new Set();
-  done.forEach(m => {
-    if (m.owner === 'enemy'){ resolveHostile(m); removed.add(m.id); return; }
-    if (m.phase === 'out'){ if (processMission(m) === 'remove') removed.add(m.id); return; }
-    returnFleet(m); removed.add(m.id);
-  });
-  state.moves = state.moves.filter(m => !removed.has(m.id));
-  renderMoves();
+let checkingMoves=false;
+async function resolveFleetAttackServer(m){
+  if(m.resolving)return false;
+  m.resolving=true;
+  try{
+    const r=await fetch('/api/fleet/resolve',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({moveId:m.id})}).catch(()=>null);
+    const d=r?await r.json().catch(()=>({})):{};
+    if(!r||!r.ok){m.resolving=false;setStatus(d.error||'El servidor no pudo resolver el combate.',true);return false;}
+    if(d.data){
+      localStorage.setItem(SAVE_KEY,d.data);
+      localStorage.setItem(cloudVerKey(),String(d.version));
+      cloudLast=d.data;
+      loadGame(d.data);
+    }
+    if(d.result){
+      pushInbox({kind:'battle',title:'Ataque · '+(d.target?.name||m.target)+' ('+m.target+')',t:state.simSec,data:null,html:resultHTML(d.result)+lootRows(d.loot||{metal:0,crystal:0,deut:0})});
+    }
+    saveGame();
+    await pushCloud();
+    renderMoves();refresh();
+    setStatus(d.skipped?'Objetivo vacío o propio: la flota regresa.':'Combate resuelto por el servidor. Bajas, botín y escombros sincronizados.');
+    return true;
+  }finally{m.resolving=false;}
 }
-
+async function checkMoves(){
+  if(checkingMoves)return;
+  checkingMoves=true;
+  try{
+    const now=Date.now();
+    if(state.vacation)state.moves=state.moves.filter(m=>m.owner!=='enemy');
+    const done=state.moves.filter(m=>m.endAt<=now);
+    if(!done.length)return;
+    const removed=new Set();
+    for(const m of done){
+      if(m.owner==='own'&&m.phase==='out'&&m.mission==='attack'){
+        await resolveFleetAttackServer(m);
+        continue;
+      }
+      if(m.owner==='enemy'){resolveHostile(m);removed.add(m.id);continue;}
+      if(m.phase==='out'){if(processMission(m)==='remove')removed.add(m.id);continue;}
+      returnFleet(m);removed.add(m.id);
+    }
+    if(removed.size){state.moves=state.moves.filter(m=>!removed.has(m.id));saveGame();await pushCloud();}
+    renderMoves();
+  }finally{checkingMoves=false;}
+}
 // Ejecuta la misión al llegar. Devuelve 'remove' si la flota desaparece o 'keep' si vuelve.
 function processMission(m){
   const now = Date.now();
