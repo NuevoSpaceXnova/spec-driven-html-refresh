@@ -2343,7 +2343,7 @@ async function runDueRoutes(db:DB,userId:string):Promise<void>{
   for(let i=0;i<5;i++){const e=await db.prepare("SELECT id FROM expeditions WHERE user_id=? AND rolled_at IS NULL AND ends_at<=? ORDER BY ends_at LIMIT 1").bind(userId,now()).first<{id:string}>();if(!e)break;const r=await expeditionRoll(req({action:"claim",expeditionId:e.id}),db,{} as ApiEnv);if(!r.ok)break;}
   for(let i=0;i<20;i++){const s=await readPrizeSave(db,userId);if(!s)break;const m=(s.data.moves||[]).find((x:any)=>Number(x?.endAt||0)<=Date.now());if(!m)break;let r:Response;
    if(m.owner==="enemy")r=await fleetHostileResolve(req({moveId:m.id}),db,{} as ApiEnv);
-   else if(m.phase==="back"&&m.mission==="attack")r=await fleetReturn(req({moveId:m.id}),db,{} as ApiEnv);
+   else if(m.phase==="back")r=await fleetReturn(req({moveId:m.id}),db,{} as ApiEnv);
    else if(m.phase==="out"&&(m.mission==="attack"||m.mission==="recycle"))r=await fleetResolve(req({moveId:m.id}),db,{} as ApiEnv);
    else break;if(!r.ok)break;
   }
