@@ -712,6 +712,27 @@ function validateGrowth(previous: any, next: any, elapsed: number): string {
   }
   return "";
 }
+function serverShipBuildSeconds(id:string,quantity:number,levels:any,vip:boolean):number{
+ const costs:Record<string,[number,number]>={nc:[2000,2000],ng:[6000,6000],cz:[3000,1000],ch:[6000,4000],cr:[20000,7000],bt:[45000,15000],ac:[30000,40000],bm:[50000,25000],de:[60000,50000],dr:[5000000,4000000],rc:[10000,6000],sp:[0,1000],co:[10000,20000],sat:[0,10000],lm:[2000,0],ll:[1500,500],lg:[6000,2000],gc:[20000,15000],ci:[2000,6000],cpl:[50000,50000],cs:[0,20000],cg:[20000,20000],mi:[62500,0]};
+ const cost=costs[id];if(!cost)return 0;
+ const unit=(cost[0]+cost[1])/(.7*(1+.5*(Math.max(1,Number(levels?.sy)||1)-1)));
+ return Math.max(10,Math.round(unit/(vip?1.5:1)))*quantity;
+}
+async function validateShipQueue(db:DB,userId:string,previous:any,next:any):Promise<string>{
+ const vip=(await vipUntilFor(db,userId))>Date.now();
+ for(let i=0;i<(next.planets||[]).length;i++){
+  const old=previous.planets?.[i],p=next.planets[i],oldQueue=old?.shipQueue||[],newQueue=p.shipQueue||[];
+  const oldCounts=new Map<string,number>();
+  for(const q of oldQueue){const key=q.id+"|"+q.n;oldCounts.set(key,(oldCounts.get(key)||0)+1);}
+  for(const q of newQueue){
+   const key=q.id+"|"+q.n,seen=oldCounts.get(key)||0;
+   if(seen>0){oldCounts.set(key,seen-1);continue;}
+   const expected=serverShipBuildSeconds(q.id,q.n,p.lvl,vip);
+   if(!expected||Math.abs(Number(q.total)-expected)>1)return "El tiempo de fabricación de naves o defensas no coincide con el cálculo del servidor.";
+  }
+ }
+ return "";
+}
 async function validateTimedGrowth(db: DB, userId: string, previous: any, next: any, currentTime: number): Promise<string> {
   for (let i = 0; i < next.planets.length; i++) {
     const p = next.planets[i], old = previous.planets[i];
@@ -1027,6 +1048,8 @@ const savePut: Route = async (request, db) => {
   const clockBase = Number(serverClock?.started_at || current.updated_at || currentTime);
   parsed.simSec = (Number(previous.simSec)||0) + Math.max(0,currentTime-clockBase);
   const elapsed = checkRows.results?.length ? Math.max(0, currentTime - Math.min(...checkRows.results.map((r: any) => r.checked_at))) : 0;
+  const shipQueueError = await validateShipQueue(db, user.id, previous, parsed);
+  if (shipQueueError) return rejectSave(db, user.id, shipQueueError);
   const timedError = await validateTimedGrowth(db, user.id, previous, parsed, currentTime);
   if (timedError) return rejectSave(db, user.id, timedError);
   const researchError = await validateResearch(db, user.id, previous, parsed, currentTime);
