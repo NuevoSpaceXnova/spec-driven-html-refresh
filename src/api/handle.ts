@@ -1454,6 +1454,7 @@ const prizeLookup: Route = async (request, db, env) => {
     vipUntil: await vipUntilFor(db, target.id),
     hasSave: !!save,
     planet,
+    planets: save?.data.planets.map((p: any, index: number) => ({ index, name: p.name, moon: !!p.moon })) || [],
     enabled: await prizesEnabled(db),
   });
 };
