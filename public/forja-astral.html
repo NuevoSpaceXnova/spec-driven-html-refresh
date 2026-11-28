@@ -3109,7 +3109,7 @@ async function cancelResearch(id, target){
   const c = costOf(id,target); RES.forEach(k => state.res[k] = Math.min(resourceCapacity(k), state.res[k] + c[k]));
   state.spent = Math.max(0,state.spent-c.metal-c.crystal-c.deut); state.resQueue.splice(i,1);
   let cursor = Math.floor(Date.now()/1000); state.resQueue.forEach(x => { x.start=cursor; x.end=cursor+researchSecondsOf(x.id,x.target); cursor=x.end; });
-  state.active=old; bindActive(); saveGame(); await pushCloud(); setStatus('Investigación cancelada. Recursos reembolsados.'); refresh();
+  state.active=old; bindActive(); saveGame(); if (!(await pushCloud())) { await pullCloud(); setStatus('El servidor no confirmó la cancelación. Se restauró el estado guardado.', true); return; } setStatus('Investigación cancelada y sincronizada. Recursos reembolsados.'); refresh();
 }
 async function accelerateResearch(id,target){
   const q=state.resQueue[0]; if(!q || q.id!==id || Number(q.target)!==target || state.accelerating) return;
@@ -3187,8 +3187,8 @@ async function cancelBuild(){
     reflowQueue(P);
   }
   saveGame();
-  await pushCloud();
-  setStatus('Construcción cancelada. Recursos reembolsados.');
+  if (!(await pushCloud())) { await pullCloud(); setStatus('El servidor no confirmó la cancelación. Se restauró el estado guardado.', true); return; }
+  setStatus('Construcción cancelada y sincronizada. Recursos reembolsados.');
   refresh();
 }
 // Completa las construcciones cuyo tiempo simulado ha pasado, en todos los planetas y lunas
@@ -3682,14 +3682,16 @@ function returnFleet(m){
   Object.keys(m.fleet || {}).forEach(k => { P.fleet[k] = (P.fleet[k] || 0) + (m.fleet[k] || 0); });
   if (m.cargo) RES.forEach(r => { P.res[r] = Math.min(planetResourceCapacity(P,r), (P.res[r] || 0) + (m.cargo[r] || 0)); });
 }
-function recallMove(id){
+async function recallMove(id){
   const m = state.moves.find(x => x.id === id);
   if (!m || m.owner !== 'own') return;
   returnFleet(m);
   state.moves = state.moves.filter(x => x.id !== id);
+  saveGame();
+  if (!(await pushCloud())) { await pullCloud(); setStatus('El servidor no confirmó la retirada. Se restauró el estado guardado.', true); return; }
   renderMoves();
   refresh();
-  setStatus('Flota retirada. Naves y carga de vuelta en el planeta de origen.');
+  setStatus('Flota retirada y sincronizada. Naves y carga de vuelta en el planeta de origen.');
 }
 // Llegada de flotas: misiones de ida, regreso, hostiles y pruebas
 function checkMoves(){
@@ -4002,7 +4004,7 @@ async function buildShips(id, qtyOverride){
   refresh();
 }
 // Cancela una orden de la cola y reembolsa sus recursos; las siguientes se adelantan
-function cancelShipItem(i){
+async function cancelShipItem(i){
   const P = activePlanet(), sq = P.shipQueue || [];
   const it = sq[i];
   if (!it) return;
@@ -4012,7 +4014,9 @@ function cancelShipItem(i){
   sq.splice(i, 1);
   let t = i > 0 ? sq[i - 1].end : state.simSec;
   for (let j = i; j < sq.length; j++){ sq[j].start = t; sq[j].end = t + sq[j].total; t = sq[j].end; }
-  setStatus('Construcción cancelada. Recursos reembolsados.');
+  saveGame();
+  if (!(await pushCloud())) { await pullCloud(); setStatus('El servidor no confirmó la cancelación de naves. Se restauró el estado guardado.', true); return; }
+  setStatus('Orden de naves cancelada y sincronizada. Recursos reembolsados.');
   refresh();
 }
 // Ajusta la cantidad a construir: −/+ o MAX (la cantidad que alcanzan los recursos)
