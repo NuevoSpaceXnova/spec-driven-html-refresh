@@ -4001,11 +4001,9 @@ async function accelerateAttack(id){
     if (typeof d.dark === 'number') state.dark=d.dark;
     if (!r || !r.ok) { setStatus(d.error || 'El servidor no pudo acelerar el ataque.',true); return; }
     await pullCloud(); await walletPull();
-    checkMoves();
-    saveGame();
-    if (!(await pushCloud())) { await pullCloud(); setStatus('El servidor no confirmó la resolución del ataque.',true); return; }
+    await checkMoves();
     renderMoves(); refresh();
-    setStatus('Ataque acelerado y sincronizado con el servidor.');
+    setStatus('Ataque acelerado y resuelto por el servidor.');
   } finally { state.accelerating = false; }
 }
 function renderMoves(){
