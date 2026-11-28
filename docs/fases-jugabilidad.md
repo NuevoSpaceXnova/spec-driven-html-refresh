@@ -105,3 +105,15 @@ Ejemplo: Cazador Ligero con astillero nivel 1 tarda unas 1,6 h por unidad. Revis
 2. Medir cuánto tarda un jugador típico en llegar a cada fase con esos tiempos, usando pruebas con la velocidad de prueba de la sección 1.
 3. Ajustar factores de crecimiento y tiempos hasta que el tiempo estimado coincida con el objetivo de cada fase.
 4. Validar con pruebas de juego antes de fijar los valores.
+
+
+## 7. Modelo de recursos por planeta (corrección aplicada)
+
+- Metal, cristal y deuterio se guardan individualmente en cada planeta y colonia.
+- Cada almacén limita únicamente los recursos del planeta donde está construido.
+- Las minas y los reactores producen y consumen recursos en su propio planeta; las lunas no producen recursos.
+- Los transportes mueven recursos desde el planeta de origen al planeta de destino mediante naves de carga.
+- TOKEN es saldo de cuenta y se mantiene compartido.
+- Las investigaciones se comparten entre planetas y colonias; las lunas no reciben ni utilizan niveles de investigación.
+- La administración asigna recursos y niveles de almacén a un planeta seleccionado, respetando su capacidad.
+- Reinicio de pruebas: la migración `db/migrations/20261128_reset_test_game_saves.sql` borra partidas y verificaciones de progreso, pero conserva cuentas, sesiones, wallets e historiales.
