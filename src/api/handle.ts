@@ -2388,17 +2388,26 @@ async function processUserTimedState(db:DB,userId:string,at:number,force:boolean
  const vipUntilMs=await vipUntilFor(db,userId);
  advanceTimedQueuesChronologically(data,clocks,fromSec,at,vipUntilMs);
  await normalizeTimedQueueDisplay(db,userId,data,at,clocks);
- const upd=await db.prepare("UPDATE saves SET data=?,version=version+1,updated_at=? WHERE user_id=? AND version=?").bind(JSON.stringify(data),at,userId,row.version).run();
- if(!upd.meta?.changes)return false;
- const stmts:BoundStmt[]=[db.prepare("INSERT INTO save_queue_checks(user_id,queue_key,started_at) VALUES(?,'clock',?) ON CONFLICT(user_id,queue_key) DO UPDATE SET started_at=excluded.started_at").bind(userId,at)];
- for(const [key,start] of clocks)stmts.push(db.prepare("INSERT INTO save_queue_checks(user_id,queue_key,started_at) VALUES(?,?,?) ON CONFLICT(user_id,queue_key) DO UPDATE SET started_at=excluded.started_at").bind(userId,key,start));
- for(const prefix of ["b:","s:"])for(let i=0;i<(data.planets||[]).length;i++)if(!clocks.has(prefix+i))stmts.push(db.prepare("DELETE FROM save_queue_checks WHERE user_id=? AND queue_key=?").bind(userId,prefix+i));
+ const dataText=JSON.stringify(data),nextVersion=row.version+1;
+ const guard="EXISTS (SELECT 1 FROM saves WHERE user_id=? AND version=? AND data=?)";
+ const guardArgs=[userId,nextVersion,dataText];
+ const stmts:BoundStmt[]=[
+  db.prepare("UPDATE saves SET data=?,version=version+1,updated_at=? WHERE user_id=? AND version=?").bind(dataText,at,userId,row.version),
+  db.prepare("INSERT INTO save_queue_checks(user_id,queue_key,started_at) SELECT ?,'clock',? WHERE "+guard+" ON CONFLICT(user_id,queue_key) DO UPDATE SET started_at=excluded.started_at").bind(userId,at,...guardArgs)
+ ];
+ for(const [key,started] of clocks)stmts.push(db.prepare("INSERT INTO save_queue_checks(user_id,queue_key,started_at) SELECT ?,?,? WHERE "+guard+" ON CONFLICT(user_id,queue_key) DO UPDATE SET started_at=excluded.started_at").bind(userId,key,started,...guardArgs));
+ for(const prefix of ["b:","s:"])for(let i=0;i<(data.planets||[]).length;i++)if(!clocks.has(prefix+i))stmts.push(db.prepare("DELETE FROM save_queue_checks WHERE user_id=? AND queue_key=? AND "+guard).bind(userId,prefix+i,...guardArgs));
  const researchRows=await db.prepare("SELECT queue_key FROM save_queue_checks WHERE user_id=? AND queue_key LIKE 'r:%'").bind(userId).all<{queue_key:string}>();
- for(const r of researchRows.results||[])if(!clocks.has(r.queue_key))stmts.push(db.prepare("DELETE FROM save_queue_checks WHERE user_id=? AND queue_key=?").bind(userId,r.queue_key));
- for(const p of data.planets||[]){const pid=saveCheckPlanetId(p),old=await db.prepare("SELECT max_ships FROM save_checks WHERE user_id=? AND planet_id=?").bind(userId,pid).first<{max_ships:string}>();let hist:Record<string,number>={};try{hist=JSON.parse(old?.max_ships||"{}");}catch{}for(const id of SAVE_UNIT_KEYS)hist[id]=Math.max(Number(hist[id])||0,Number(p.fleet?.[id])||0);
-  stmts.push(db.prepare("INSERT INTO save_checks(user_id,planet_id,metal,crystal,deuterium,max_ships,checked_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(user_id,planet_id) DO UPDATE SET metal=excluded.metal,crystal=excluded.crystal,deuterium=excluded.deuterium,max_ships=excluded.max_ships,checked_at=excluded.checked_at").bind(userId,pid,p.res.metal,p.res.crystal,p.res.deut,JSON.stringify(hist),at));
+ for(const r of researchRows.results||[])if(!clocks.has(r.queue_key))stmts.push(db.prepare("DELETE FROM save_queue_checks WHERE user_id=? AND queue_key=? AND "+guard).bind(userId,r.queue_key,...guardArgs));
+ for(const p of data.planets||[]){
+  const pid=saveCheckPlanetId(p),old=await db.prepare("SELECT max_ships FROM save_checks WHERE user_id=? AND planet_id=?").bind(userId,pid).first<{max_ships:string}>();
+  let hist:Record<string,number>={};try{hist=JSON.parse(old?.max_ships||"{}");}catch{}
+  for(const id of SAVE_UNIT_KEYS)hist[id]=Math.max(Number(hist[id])||0,Number(p.fleet?.[id])||0);
+  stmts.push(db.prepare("INSERT INTO save_checks(user_id,planet_id,metal,crystal,deuterium,max_ships,checked_at) SELECT ?,?,?,?,?,?,? WHERE "+guard+" ON CONFLICT(user_id,planet_id) DO UPDATE SET metal=excluded.metal,crystal=excluded.crystal,deuterium=excluded.deuterium,max_ships=excluded.max_ships,checked_at=excluded.checked_at")
+   .bind(userId,pid,p.res.metal,p.res.crystal,p.res.deut,JSON.stringify(hist),at,...guardArgs));
  }
- await db.batch(stmts);return true;
+ const results=await db.batch(stmts);
+ return !!results[0]?.meta?.changes;
 }
 async function dueTimedWork(db:DB,userId:string,at:number):Promise<boolean>{
  const row=await db.prepare("SELECT data FROM saves WHERE user_id=?").bind(userId).first<{data:string}>();if(!row)return false;let d:any;try{d=JSON.parse(row.data);}catch{return false;}
