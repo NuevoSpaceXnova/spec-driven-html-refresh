@@ -5,5 +5,10 @@
       "database_name": "xnova-evolution",
       "database_id": "26c1137e-88db-42ab-a980-8f02c6c2354a"
     }
-  ]
+  ],
+  "triggers": {
+    "crons": [
+      "* * * * *"
+    ]
+  }
 }
