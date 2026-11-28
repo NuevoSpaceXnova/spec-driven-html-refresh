@@ -2384,6 +2384,36 @@ function serverProductionRates(data:any,p:any,elapsed:number,endAtMs:number,vipU
  crystal:3*(15+20*pw(Number(l.mc)||0))*eff*(1+alliance)*pct("mc")*vip*elapsed/3600,
  deut:(3*(10*pw(Number(l.ds)||0)*1.2)*(1+.05*(Number(l.cm)||0))*eff*(1+alliance)*pct("ds")*vip-10*pw(Number(l.fus)||0))*elapsed/3600};
 }
+// Repara relojes ausentes de partidas antiguas antes de procesar cualquier evento.
+// Los relojes persistidos nunca se reinician; los tiempos de la partida solo sirven
+// como referencia de migración cuando falta la fila autoritativa de D1.
+async function ensureTimedQueueClocks(db:DB,userId:string,data:any,at:number,updatedAt:number):Promise<void>{
+ const existing=await timedClocks(db,userId);
+ const sim=Math.max(0,Number(data?.simSec)||0),stmts:BoundStmt[]=[];
+ const add=(key:string,start:number)=>{if(!existing.has(key))stmts.push(db.prepare("INSERT OR IGNORE INTO save_queue_checks(user_id,queue_key,started_at) VALUES(?,?,?)").bind(userId,key,Math.floor(Math.min(at,Math.max(0,start)))));};
+ const infer=(q:any,fallback:number):{start:number;end:number;total:number}=>{
+  const raw=Number(q?.total),total=Number.isFinite(raw)&&raw>0&&raw<=365*86400?Math.ceil(raw):Math.max(1,Math.ceil(fallback));
+  const end=Number(q?.end),startValue=Number(q?.start);
+  if(Number.isFinite(end)&&end>=1000000000){const start=Number.isFinite(startValue)&&startValue>=1000000000?startValue:Math.max(0,end-total);return {start:Math.min(at,start),end,total};}
+  const remaining=Number.isFinite(end)?Math.max(0,Math.min(total,end-sim)):total;
+  return {start:Math.max(0,at-(total-remaining)),end:at+remaining,total};
+ };
+ for(let i=0;i<(data?.planets||[]).length;i++){
+  const p=data.planets[i];
+  if(p?.queue){const q=infer(p.queue,saveLevelBuildSeconds(p.queue.id,(Number(p.lvl?.[p.queue.id])||0)+1,p.lvl||{}));add("b:"+i,q.start);}
+  const first=p?.shipQueue?.[0];
+  if(first){const q=infer(first,serverShipBuildSeconds(first.id,Number(first.n)||1,p.lvl||{},false));add("s:"+i,q.start);}
+ }
+ let cursor=at;
+ for(let i=0;i<(data?.resQueue||[]).length;i++){
+  const q=data.resQueue[i],key=researchQueueKey(q.id,q.target),duration=researchSeconds(q.id,q.target);
+  if(existing.has(key)){cursor=Math.max(cursor,existing.get(key)!+duration);continue;}
+  if(i===0){const inferred=infer(q,duration);add(key,inferred.start);cursor=inferred.start+duration;}
+  else{add(key,cursor);cursor+=duration;}
+ }
+ if(!existing.has("clock"))add("clock",Math.max(0,Number(updatedAt)||at));
+ if(stmts.length)await db.batch(stmts);
+}
 async function timedClocks(db:DB,userId:string):Promise<Map<string,number>>{
  const r=await db.prepare("SELECT queue_key,started_at FROM save_queue_checks WHERE user_id=? AND queue_key NOT IN ('clock','sched')").bind(userId).all<{queue_key:string;started_at:number}>();
  return new Map((r.results||[]).map(x=>[x.queue_key,Number(x.started_at)] as [string,number]));
@@ -2454,7 +2484,9 @@ async function processUserTimedState(db:DB,userId:string,at:number,force:boolean
  const row=await db.prepare("SELECT data,version,updated_at FROM saves WHERE user_id=?").bind(userId).first<{data:string;version:number;updated_at:number}>();if(!row)return false;
  let data:any;try{data=JSON.parse(row.data);}catch{return false;}
  const cr=await db.prepare("SELECT started_at FROM save_queue_checks WHERE user_id=? AND queue_key='clock'").bind(userId).first<{started_at:number}>();
- const last=Number(cr?.started_at||row.updated_at||at),elapsed=Math.max(0,Math.min(2592000,at-last)),fromSec=at-elapsed,clocks=await timedClocks(db,userId),vipUntilMs=await vipUntilFor(db,userId);
+ await ensureTimedQueueClocks(db,userId,data,at,row.updated_at);
+  const clockRow=cr||await db.prepare("SELECT started_at FROM save_queue_checks WHERE user_id=? AND queue_key='clock'").bind(userId).first<{started_at:number}>();
+  const last=Number(clockRow?.started_at||row.updated_at||at),elapsed=Math.max(0,Math.min(2592000,at-last)),fromSec=at-elapsed,clocks=await timedClocks(db,userId),vipUntilMs=await vipUntilFor(db,userId);
  await normalizeTimedQueueDisplay(db,userId,data,at,clocks,vipUntilMs);
  const exp=await db.prepare("SELECT 1 AS ok FROM expeditions WHERE user_id=? AND rolled_at IS NULL AND ends_at<=? LIMIT 1").bind(userId,at).first();
  const moveDue=(data.moves||[]).some((m:any)=>Number(m?.endAt||0)<=at*1000);
@@ -2490,7 +2522,7 @@ async function processUserTimedState(db:DB,userId:string,at:number,force:boolean
  return !!results[0]?.meta?.changes;
 }
 async function dueTimedWork(db:DB,userId:string,at:number):Promise<boolean>{
- const row=await db.prepare("SELECT data FROM saves WHERE user_id=?").bind(userId).first<{data:string}>();if(!row)return false;let d:any;try{d=JSON.parse(row.data);}catch{return false;}
+ const row=await db.prepare("SELECT data,updated_at FROM saves WHERE user_id=?").bind(userId).first<{data:string;updated_at:number}>();if(!row)return false;let d:any;try{d=JSON.parse(row.data);}catch{return false;}await ensureTimedQueueClocks(db,userId,d,at,row.updated_at);
  const c=await timedClocks(db,userId),vipUntilMs=await vipUntilFor(db,userId);
  await normalizeTimedQueueDisplay(db,userId,d,at,c,vipUntilMs);
  for(let i=0;i<(d.planets||[]).length;i++){const p=d.planets[i],b=c.get("b:"+i),s=c.get("s:"+i);
