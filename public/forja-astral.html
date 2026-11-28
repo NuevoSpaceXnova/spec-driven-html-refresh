@@ -4013,7 +4013,7 @@ function phalanxScan(id){
 
 async function accelerateAttack(id){
   const m = state.moves.find(x => x.id === id);
-  if (!m || m.owner !== 'own' || m.mission !== 'attack' || m.phase !== 'out' || state.accelerating) return;
+  if (!m || m.owner !== 'own' || m.mission !== 'attack' || !['out','back'].includes(m.phase) || state.accelerating) return;
   state.accelerating = true;
   try {
     const r = await fetch('/api/fleet/action',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'accelerate',moveId:id})}).catch(()=>null);
@@ -4039,7 +4039,7 @@ function renderMoves(){
     <div class="mission">
       <div class="mission-head"><span>${tag} ${esc(m.label)}${phase}</span><span class="mono">${mmss(rem)}</span></div>
       <div class="bar"><span style="width:${pct.toFixed(1)}%"></span></div>
-      <div class="mission-foot"><span class="muted">${esc(fleetSummary(m.fleet))}</span>${m.owner === 'own' ? `<button class="btn inline" data-recall="${m.id}">Retirar Flota</button>${m.mission === 'attack' && m.phase === 'out' ? `<button class="btn inline" data-accelerate-attack="${m.id}">Acelerar ataque · 1 materia oscura</button>` : ''}` : ''}</div>
+      <div class="mission-foot"><span class="muted">${esc(fleetSummary(m.fleet))}</span>${m.owner === 'own' ? `<button class="btn inline" data-recall="${m.id}">Retirar Flota</button>${m.mission === 'attack' && ['out','back'].includes(m.phase) ? `<button class="btn inline" data-accelerate-attack="${m.id}">${m.phase === 'back' ? 'Acelerar regreso' : 'Acelerar ataque'} · 1 materia oscura</button>` : ''}` : ''}</div>
     </div>`;
   }).join('') : '<div class="empty">No hay flotas en movimiento.</div>';
   boxes.forEach(el => { el.innerHTML = html; });
