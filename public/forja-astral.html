@@ -2993,12 +2993,8 @@ function energy(){
 }
 // Producción por hora efectiva (sin factor de velocidad). Las lunas no producen recursos.
 function rates(){
-  const total = (state.planets || []).reduce((sum, P) => {
-    const r = ratesForPlanet(P);
-    sum.metal += r.metal; sum.crystal += r.crystal; sum.deut += r.deut; sum.fusCons += r.fusCons;
-    return sum;
-  }, {metal:0, crystal:0, deut:0, fusCons:0});
-  return {...total, e:energy()};
+  // La pantalla de producción siempre muestra exclusivamente el planeta seleccionado.
+  return {...ratesForPlanet(activePlanet()), e:energy()};
 }
 function ratesForPlanet(P){
   const L = P.lvl || {}, FLEET = P.fleet || {};
