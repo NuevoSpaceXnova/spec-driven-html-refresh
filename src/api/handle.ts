@@ -1420,7 +1420,7 @@ const expeditionRoll: Route = async (request, db) => {
     if (!expedition || expedition.rolled_at !== null) return json({ error: "La expedición ya no está activa." }, 409);
     if(action==="accelerate"&&expedition.ends_at<=current){
       const claimRequest=new Request(request.url,{method:"POST",headers:request.headers,body:JSON.stringify({action:"accelerated-claim",expeditionId})});
-      const claimed=await expeditionRoll(claimRequest,db);
+      const claimed=await expeditionRoll(claimRequest,db,{} as ApiEnv);
       const payload=await claimed.json().catch(()=>({}));
       return json({...payload,alreadyDue:true,accelerated:false},claimed.status);
     }
