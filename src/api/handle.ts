@@ -1436,7 +1436,7 @@ const expeditionRoll: Route = async (request, db) => {
   }
   if (total<1) return json({error:"La expedición no contiene naves."},409);
   const tech = (saved.data.planets||[]).filter((p:any)=>!p.moon).reduce((m:number,p:any)=>Math.max(m,Number(p.lvl?.ap)||0),0);
-  const L=Math.max(0,Math.min(100,tech));
+  const L=Math.max(0,Math.min(100,Number(flight.L)||0,tech));
   const empireClass=String(saved.data.empireClass||"");
   const weights={res:35+2*L,ship:10+L,event:Math.max(10,35-3*L)};
   const rand=Math.random()*(weights.res+weights.ship+weights.event);
