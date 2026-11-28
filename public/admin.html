@@ -109,7 +109,7 @@
     </section>
     <section id="premios">
       <h2>Asignar premios</h2>
-      <p>Busca una cuenta por correo, revisa su almacén y da TOKEN, materia oscura, metal, cristal, deuterio o VIP. Los metales no pueden pasar la capacidad del almacén de esa cuenta. El jugador debe hacer F5 para ver el premio.</p>
+      <p>Busca una cuenta por correo, revisa los saldos y almacenes de cada planeta y asigna recursos, TOKEN, materia oscura o VIP. Los recursos respetan la capacidad del planeta seleccionado. El jugador debe hacer F5 para ver el premio.</p>
       <label class="row"><input type="checkbox" id="prize-enabled"> Premios activos (apágalo antes del lanzamiento)</label>
       <div class="err" id="prize-err"></div>
       <form class="row" id="prize-search" novalidate>
@@ -493,12 +493,28 @@
       prizeCard.appendChild(card);
       return;
     }
-    infoRow(card, 'Planeta principal', d.planet.name);
-    infoRow(card, 'Planetas que aportan almacén', fmtNum(d.planet.planetCount || 1));
-    Object.keys(PRIZE_RES).forEach(function (k) {
-      var st = d.planet.storage[k];
-      infoRow(card, PRIZE_RES[k] + ' · saldo compartido', fmtNum(d.planet.stock[k]) + ' de ' + fmtNum(st.cap) + ' (capacidad global; almacén principal nivel ' + st.level + ')');
+    var resourcePlanet = document.createElement('select');
+    (d.planets || []).forEach(function (p) {
+      var o = document.createElement('option'); o.value = p.index;
+      o.textContent = (p.moon ? 'Luna · ' : 'Planeta · ') + p.name;
+      resourcePlanet.appendChild(o);
     });
+    infoRow(card, 'Saldos y almacenes', 'Cada planeta conserva sus propios recursos y capacidad.');
+    var resourceInfo = document.createElement('div');
+    function renderResourceInfo() {
+      resourceInfo.textContent = '';
+      var selected = (d.planets || []).find(function (p) { return Number(p.index) === Number(resourcePlanet.value); });
+      if (!selected) return;
+      Object.keys(PRIZE_RES).forEach(function (k) {
+        var st = selected.storage[k];
+        infoRow(resourceInfo, PRIZE_RES[k], fmtNum(selected.stock[k]) + ' de ' + fmtNum(st.cap) + ' (almacén nivel ' + st.level + ')');
+      });
+    }
+    resourcePlanet.addEventListener('change', renderResourceInfo);
+    resourcePlanet.value = String((d.planets || [])[0]?.index ?? 0);
+    renderResourceInfo();
+    card.appendChild(resourcePlanet);
+    card.appendChild(resourceInfo);
 
     var storeForm = document.createElement('form');
     storeForm.className = 'row';
@@ -515,7 +531,7 @@
     storeForm.appendChild(storeKind); storeForm.appendChild(storeLevel); storeForm.appendChild(storeBtn);
     storeForm.addEventListener('submit', function (e) {
       e.preventDefault();
-      api('/api/prizes/storage', { email: prizeEmail, kind: storeKind.value, level: Number(storeLevel.value) }).then(function (res) {
+      api('/api/prizes/storage', { email: prizeEmail, planetIndex: Number(resourcePlanet.value), kind: storeKind.value, level: Number(storeLevel.value) }).then(function (res) {
         if (!res.ok) { prizeMsg(res.d.error || 'No se pudo cambiar el almacén'); return; }
         prizeMsg(res.d.clipped ? 'Almacén cambiado. Se recortó lo que pasaba del nuevo límite. El jugador debe hacer F5.' : 'Almacén cambiado. El jugador debe hacer F5.');
         loadAccount(); loadPrizeLog();
@@ -550,7 +566,7 @@
     giveForm.appendChild(giveKind); giveForm.appendChild(giveAmount); giveForm.appendChild(giveNote); giveForm.appendChild(giveBtn);
     giveForm.addEventListener('submit', function (e) {
       e.preventDefault();
-      api('/api/prizes/grant', { email: prizeEmail, kind: giveKind.value, amount: Number(giveAmount.value), note: giveNote.value }).then(function (res) {
+      api('/api/prizes/grant', { email: prizeEmail, planetIndex: Number(resourcePlanet.value), kind: giveKind.value, amount: Number(giveAmount.value), note: giveNote.value }).then(function (res) {
         if (!res.ok) { prizeMsg(res.d.error || 'No se pudo dar el premio'); return; }
         prizeMsg('Premio entregado. El jugador debe hacer F5 para verlo.');
         loadAccount(); loadPrizeLog();
