@@ -1689,6 +1689,56 @@ const buildAccelerate: Route = async (request, db) => {
     .bind(current-Math.ceil(seconds/3)-2,user.id,key).run();
   return json({ok:true,dark:after});
 };
+const fleetAction: Route = async (request, db) => {
+  const user = await currentUser(request, db);
+  if (!user) return json({error:"No autorizado"},401);
+  const body = await readJson(request);
+  const action = String(body?.action ?? "");
+  const moveId = String(body?.moveId ?? "");
+  if (!["cancel","accelerate"].includes(action) || !moveId || moveId.length > 128) return json({error:"Acción de flota no válida."},400);
+  const saved = await readPrizeSave(db,user.id);
+  if (!saved) return json({error:"No se encontró la partida."},404);
+  const moves = Array.isArray(saved.data.moves) ? saved.data.moves : [];
+  const index = moves.findIndex((m:any) => m && m.id === moveId && m.owner === "own");
+  if (index < 0) return json({error:"La flota ya no está activa."},404);
+  const move = moves[index], currentMs = Date.now();
+  if (action === "accelerate") {
+    if (move.mission !== "attack" || move.phase !== "out") return json({error:"Solo puedes acelerar un ataque que va hacia su objetivo."},409);
+    await ensureWallet(db,user.id);
+    const wallet = await db.prepare("SELECT dark FROM wallets WHERE user_id=?").bind(user.id).first<{dark:number}>();
+    if ((wallet?.dark ?? 0) < 1) return json({error:"Necesitas 1 materia oscura para acelerar el ataque.",dark:wallet?.dark??0},409);
+    const spend = await db.prepare("UPDATE wallets SET dark=ROUND(dark-1,6),updated_at=? WHERE user_id=? AND dark>=1").bind(now(),user.id).run();
+    if (!spend.meta?.changes) return json({error:"Necesitas 1 materia oscura para acelerar el ataque.",dark:wallet?.dark??0},409);
+    const dark = (wallet?.dark ?? 0)-1;
+    move.endAt = currentMs;
+    move.startAt = Math.min(Number(move.startAt)||currentMs-1,currentMs-1);
+    if (!(await writePrizeSave(db,user.id,saved.data,saved.version))) {
+      const refunded = await creditDark(db,user.id,1,"Reembolso por conflicto al acelerar ataque");
+      return json({error:"No se pudo guardar la aceleración. La materia oscura fue devuelta.",dark:refunded},409);
+    }
+    await db.prepare("INSERT INTO dark_moves (user_id,delta,reason,balance_after,created_at) VALUES (?,?,?,?,?)")
+      .bind(user.id,-1,"Aceleración de ataque",dark,now()).run();
+    return json({ok:true,action,dark,data:JSON.stringify(saved.data),version:saved.version+1});
+  }
+  const planetIndex = Number.isInteger(move.planet) ? move.planet : Number(saved.data.active||0);
+  const planet = saved.data.planets?.[planetIndex];
+  if (!planet) return json({error:"No se encontró el planeta de origen de la flota."},409);
+  for (const [shipId, amount] of Object.entries(move.fleet || {})) {
+    if (!SAVE_UNIT_KEYS.includes(shipId) || !Number.isFinite(amount) || Number(amount)<0) return json({error:"Composición de flota no válida."},409);
+    planet.fleet[shipId] = (planet.fleet[shipId]||0)+Number(amount);
+  }
+  for (const resource of ["metal","crystal","deut"]) {
+    const amount = Number(move.cargo?.[resource]||0);
+    if (!Number.isFinite(amount) || amount<0) return json({error:"Carga de flota no válida."},409);
+    const store = resource==="metal"?"sm":resource==="crystal"?"sc":"tk";
+    planet.res[resource] = Math.min(capOfSave(planet.lvl[store]||0),(planet.res[resource]||0)+amount);
+  }
+  moves.splice(index,1);
+  saved.data.moves=moves;
+  if (!(await writePrizeSave(db,user.id,saved.data,saved.version))) return json({error:"Conflicto al retirar la flota. Actualiza e inténtalo de nuevo."},409);
+  return json({ok:true,action,data:JSON.stringify(saved.data),version:saved.version+1});
+};
+
 const ROUTES: Record<string, Route> = {
   "GET /api/wallet": walletGet,
   "POST /api/wallet/spend": walletSpend,
@@ -1700,6 +1750,7 @@ const ROUTES: Record<string, Route> = {
   "POST /api/wallet/dark/unlock": walletDarkUnlock,
   "POST /api/vip/buy": vipBuy,
   "POST /api/expedition/roll": expeditionRoll,
+  "POST /api/fleet/action": fleetAction,
   "GET /api/admin/reserves": reservesGet,
   "POST /api/prizes/lookup": prizeLookup,
   "POST /api/prizes/grant": prizeGrant,
