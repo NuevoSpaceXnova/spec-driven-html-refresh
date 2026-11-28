@@ -914,6 +914,8 @@ async function validateDarkProgression(db: DB, userId: string, previous: any, ne
   return "";
 }
 const saveGet: Route = async (request, db) => {
+  const sessionUser = await currentUser(request, db);
+  if (sessionUser) await processUserTimedState(db, sessionUser.id, now(), true);
   const user = await currentUser(request, db);
   if (!user) return json({ error: "No autorizado" }, 401);
   const row = await db.prepare("SELECT data, version FROM saves WHERE user_id = ?").bind(user.id)
@@ -2258,6 +2260,111 @@ const ROUTES: Record<string, Route> = {
   "GET /api/admin/assistants": assistantsList,
   "POST /api/admin/permissions": permissionSet,
 };
+
+
+function timedOfficerOn(data: any,key: string): boolean { const v=data.officers?.[key]; return typeof v==="number"?v>(Number(data.simSec)||0):v===true; }
+function serverProductionRates(data:any,p:any,elapsed:number):{metal:number;crystal:number;deut:number}{
+ if(p.moon||data.vacation||elapsed<=0)return {metal:0,crystal:0,deut:0};
+ const l=p.lvl||{},f=p.fleet||{},prod=data.prod||{},pct=(k:string)=>Math.max(0,Math.min(100,Number(prod[k]??100))/100),pw=(n:number)=>Math.max(0,n)*Math.pow(1.1,Math.max(0,n));
+ const solar=60*pw(Number(l.sol)||0)*(1+.05*(Number(l.en)||0))*(timedOfficerOn(data,"eng")?1.2:1)*pct("sol");
+ const energy=solar+90*(Number(l.fus)||0)*Math.pow(1.05,Number(l.fus)||0)*pct("fus")+5*(Number(f.sat)||0);
+ const consumption=10*pw(Number(l.mm)||0)*pct("mm")+10*pw(Number(l.mc)||0)*pct("mc")+20*pw(Number(l.ds)||0)*pct("ds");
+ const eff=consumption>energy&&consumption>0?energy/consumption:1;
+ const bonus=(data.alliance?.tag||data.alliance?0.1:0)+(data.empireClass==="collector"?0.1:0)+(timedOfficerOn(data,"geo")?0.15:0),vip=Number(data.vipUntil||0)>Date.now()?1.5:1;
+ return {metal:3*(30+30*pw(Number(l.mm)||0))*eff*(1+bonus)*pct("mm")*vip*elapsed/3600,
+ crystal:3*(15+20*pw(Number(l.mc)||0))*eff*(1+bonus)*pct("mc")*vip*elapsed/3600,
+ deut:(3*(10*pw(Number(l.ds)||0)*1.2)*(1+.05*(Number(l.cm)||0))*eff*(1+bonus)*pct("ds")*vip-10*pw(Number(l.fus)||0))*elapsed/3600};
+}
+async function timedClocks(db:DB,userId:string):Promise<Map<string,number>>{
+ const r=await db.prepare("SELECT queue_key,started_at FROM save_queue_checks WHERE user_id=? AND queue_key NOT IN ('clock','sched')").bind(userId).all<{queue_key:string;started_at:number}>();
+ return new Map((r.results||[]).map(x=>[x.queue_key,Number(x.started_at)]));
+}
+function completeTimedQueues(data:any,clocks:Map<string,number>,nowSec:number):boolean{
+ let changed=false;
+ for(let i=0;i<(data.planets||[]).length;i++){
+  const p=data.planets[i];let guard=0;
+  while(p.queue&&guard++<8){
+   const key="b:"+i,start=clocks.get(key);if(start==null)break;
+   const sec=saveLevelBuildSeconds(p.queue.id,(Number(p.lvl?.[p.queue.id])||0)+1,p.lvl||{}),due=start+Math.max(1,Math.ceil(sec/3));if(due>nowSec)break;
+   p.lvl[p.queue.id]=(Number(p.lvl[p.queue.id])||0)+1;p.queue=(p.queueExtra||[]).shift()||null;
+   if(p.queue)clocks.set(key,due);else{clocks.delete(key);delete p.queueExtra;}changed=true;
+  }
+  let ships=0;
+  while(p.shipQueue?.length&&ships++<1000){
+   const key="s:"+i,start=clocks.get(key),q=p.shipQueue[0];if(start==null)break;
+   const due=start+Math.max(1,Math.ceil(Number(q.total)||1));if(due>nowSec)break;
+   p.fleet[q.id]=(Number(p.fleet[q.id])||0)+Number(q.n);p.shipQueue.shift();
+   if(p.shipQueue.length){clocks.set(key,due);p.shipQueue[0].start=due;p.shipQueue[0].end=due+Math.max(1,Math.ceil(Number(p.shipQueue[0].total)||1));}else clocks.delete(key);
+   changed=true;
+  }
+ }
+ let research=0;
+ while(data.resQueue?.length&&research++<8){
+  const q=data.resQueue[0],key=researchQueueKey(q.id,q.target),start=clocks.get(key);if(start==null)break;
+  const due=start+researchSeconds(q.id,q.target);if(due>nowSec)break;
+  for(const p of data.planets||[])if(!p.moon)p.lvl[q.id]=Math.max(Number(p.lvl[q.id])||0,Number(q.target)||0);
+  data.resQueue.shift();clocks.delete(key);changed=true;
+ }
+ return changed;
+}
+async function processUserTimedState(db:DB,userId:string,at:number,force:boolean):Promise<boolean>{
+ const row=await db.prepare("SELECT data,version,updated_at FROM saves WHERE user_id=?").bind(userId).first<{data:string;version:number;updated_at:number}>();if(!row)return false;
+ let data:any;try{data=JSON.parse(row.data);}catch{return false;}
+ const cr=await db.prepare("SELECT started_at FROM save_queue_checks WHERE user_id=? AND queue_key='clock'").bind(userId).first<{started_at:number}>();
+ const last=Number(cr?.started_at||row.updated_at||at),elapsed=Math.max(0,Math.min(2592000,at-last)),clocks=await timedClocks(db,userId);
+ const queueChanged=completeTimedQueues(data,clocks,at);
+ const exp=await db.prepare("SELECT 1 AS ok FROM expeditions WHERE user_id=? AND rolled_at IS NULL AND ends_at<=? LIMIT 1").bind(userId,at).first();
+ const moveDue=(data.moves||[]).some((m:any)=>Number(m?.endAt||0)<=at*1000);
+ if(!force&&!queueChanged&&!exp&&!moveDue)return false;
+ if(elapsed>0){
+  for(const p of data.planets||[]){const rates=serverProductionRates(data,p,elapsed);
+   for(const k of ["metal","crystal","deut"]){const sk=k==="metal"?"sm":k==="crystal"?"sc":"tk",cap=capOfSave(Number(p.lvl?.[sk]||0)),cur=Math.max(0,Number(p.res?.[k])||0),delta=Number(rates[k as keyof typeof rates])||0;p.res[k]=delta<0?Math.max(0,cur+delta):Math.min(cap,cur+delta);}
+  }
+  data.simSec=(Number(data.simSec)||0)+elapsed;
+ }
+ const upd=await db.prepare("UPDATE saves SET data=?,version=version+1,updated_at=? WHERE user_id=? AND version=?").bind(JSON.stringify(data),at,userId,row.version).run();
+ if(!upd.meta?.changes)return false;
+ const stmts:BoundStmt[]=[db.prepare("INSERT INTO save_queue_checks(user_id,queue_key,started_at) VALUES(?,'clock',?) ON CONFLICT(user_id,queue_key) DO UPDATE SET started_at=excluded.started_at").bind(userId,at)];
+ for(const [key,start] of clocks)stmts.push(db.prepare("INSERT INTO save_queue_checks(user_id,queue_key,started_at) VALUES(?,?,?) ON CONFLICT(user_id,queue_key) DO UPDATE SET started_at=excluded.started_at").bind(userId,key,start));
+ for(const prefix of ["b:","s:"])for(let i=0;i<(data.planets||[]).length;i++)if(!clocks.has(prefix+i))stmts.push(db.prepare("DELETE FROM save_queue_checks WHERE user_id=? AND queue_key=?").bind(userId,prefix+i));
+ for(const p of data.planets||[]){const pid=saveCheckPlanetId(p),old=await db.prepare("SELECT max_ships FROM save_checks WHERE user_id=? AND planet_id=?").bind(userId,pid).first<{max_ships:string}>();let hist:Record<string,number>={};try{hist=JSON.parse(old?.max_ships||"{}");}catch{}for(const id of SAVE_UNIT_KEYS)hist[id]=Math.max(Number(hist[id])||0,Number(p.fleet?.[id])||0);
+  stmts.push(db.prepare("INSERT INTO save_checks(user_id,planet_id,metal,crystal,deuterium,max_ships,checked_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(user_id,planet_id) DO UPDATE SET metal=excluded.metal,crystal=excluded.crystal,deuterium=excluded.deuterium,max_ships=excluded.max_ships,checked_at=excluded.checked_at").bind(userId,pid,p.res.metal,p.res.crystal,p.res.deut,JSON.stringify(hist),at));
+ }
+ await db.batch(stmts);return true;
+}
+async function dueTimedWork(db:DB,userId:string,at:number):Promise<boolean>{
+ const row=await db.prepare("SELECT data FROM saves WHERE user_id=?").bind(userId).first<{data:string}>();if(!row)return false;let d:any;try{d=JSON.parse(row.data);}catch{return false;}
+ const c=await timedClocks(db,userId);
+ for(let i=0;i<(d.planets||[]).length;i++){const p=d.planets[i],b=c.get("b:"+i),s=c.get("s:"+i);
+  if(p.queue&&b!=null&&b+Math.ceil(saveLevelBuildSeconds(p.queue.id,(Number(p.lvl?.[p.queue.id])||0)+1,p.lvl||{})/3)<=at)return true;
+  if(p.shipQueue?.length&&s!=null&&s+Math.max(1,Math.ceil(Number(p.shipQueue[0].total)||1))<=at)return true;
+ }
+ const q=d.resQueue?.[0];if(q){const start=c.get(researchQueueKey(q.id,q.target));if(start!=null&&start+researchSeconds(q.id,q.target)<=at)return true;}
+ if(await db.prepare("SELECT 1 AS ok FROM expeditions WHERE user_id=? AND rolled_at IS NULL AND ends_at<=? LIMIT 1").bind(userId,at).first())return true;
+ return (d.moves||[]).some((m:any)=>Number(m?.endAt||0)<=at*1000);
+}
+async function runDueRoutes(db:DB,userId:string):Promise<void>{
+ const token=toHex(crypto.getRandomValues(new Uint8Array(32))),hash=await sha256Hex(token),at=now();
+ await db.prepare("INSERT INTO sessions(token_hash,user_id,expires_at,created_at) VALUES(?,?,?,?)").bind(hash,userId,at+120,at).run();
+ const req=(body:any)=>new Request("https://internal.invalid/api/internal",{method:"POST",headers:{"Content-Type":"application/json","Cookie":COOKIE+"="+token},body:JSON.stringify(body)});
+ try{
+  for(let i=0;i<5;i++){const e=await db.prepare("SELECT id FROM expeditions WHERE user_id=? AND rolled_at IS NULL AND ends_at<=? ORDER BY ends_at LIMIT 1").bind(userId,now()).first<{id:string}>();if(!e)break;const r=await expeditionRoll(req({action:"claim",expeditionId:e.id}),db,{} as ApiEnv);if(!r.ok)break;}
+  for(let i=0;i<20;i++){const s=await readPrizeSave(db,userId);if(!s)break;const m=(s.data.moves||[]).find((x:any)=>Number(x?.endAt||0)<=Date.now());if(!m)break;let r:Response;
+   if(m.owner==="enemy")r=await fleetHostileResolve(req({moveId:m.id}),db,{} as ApiEnv);
+   else if(m.phase==="back"&&m.mission==="attack")r=await fleetReturn(req({moveId:m.id}),db,{} as ApiEnv);
+   else if(m.phase==="out"&&(m.mission==="attack"||m.mission==="recycle"))r=await fleetResolve(req({moveId:m.id}),db,{} as ApiEnv);
+   else break;if(!r.ok)break;
+  }
+ }finally{await db.prepare("DELETE FROM sessions WHERE token_hash=?").bind(hash).run();}
+}
+export async function processScheduledGameEvents(env:ApiEnv):Promise<void>{
+ const db=env?.DB;if(!db)return;const at=now();
+ const rows=await db.prepare("SELECT s.user_id FROM saves s LEFT JOIN save_queue_checks c ON c.user_id=s.user_id AND c.queue_key='sched' ORDER BY COALESCE(c.started_at,0),s.user_id LIMIT 100").all<{user_id:string}>();
+ for(const row of rows.results||[]){try{if(await dueTimedWork(db,row.user_id,at)){const done=await processUserTimedState(db,row.user_id,at,false);if(done)await runDueRoutes(db,row.user_id);}
+  await db.prepare("INSERT INTO save_queue_checks(user_id,queue_key,started_at) VALUES(?,'sched',?) ON CONFLICT(user_id,queue_key) DO UPDATE SET started_at=excluded.started_at").bind(row.user_id,at).run();
+ }catch(e){console.error("scheduled game event failed",row.user_id,e);}}
+}
+
 
 // Devuelve null si la dirección no es de la API, para que siga el flujo normal del sitio.
 export async function handleApi(request: Request, env: ApiEnv): Promise<Response | null> {
