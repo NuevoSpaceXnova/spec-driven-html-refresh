@@ -1491,6 +1491,8 @@ function handleFase2Click(e){
   if (racc){ accelerateResearch(racc.dataset.id, Number(racc.dataset.target)); return; }
   const ab = t.closest('[data-accelerate-build]');
   if (ab){ accelerateBuild(ab.dataset.accelerateBuild); return; }
+  const sa = t.closest('[data-ship-accelerate]');
+  if (sa){ accelerateShipQueue(sa.dataset.shipAccelerate); return; }
   const aa = t.closest('[data-accelerate-attack]');
   if (aa){ accelerateAttack(aa.dataset.accelerateAttack); return; }
   const rc = t.closest('[data-recall]');
@@ -4062,6 +4064,22 @@ function qtyAdjust(id, delta, max){
   const top = Math.max(1, can);
   inp.value = max ? top : Math.min(top, Math.max(1, (Number(inp.value) || 1) + delta));
 }
+async function accelerateShipQueue(id){
+  if (state.accelerating) return;
+  const planetIndex = state.active;
+  const first = activePlanet().shipQueue?.[0];
+  if (!first || first.id !== id) return;
+  state.accelerating = true;
+  try {
+    const r = await fetch('/api/ship/accelerate',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({planetIndex})}).catch(()=>null);
+    const d = r ? await r.json().catch(()=>({})) : {};
+    if (!r || !r.ok) { if (typeof d.dark === 'number') state.dark=d.dark; setStatus(d.error || 'No se pudo acelerar la orden del astillero.',true); return; }
+    await pullCloud(); await walletPull();
+    refresh();
+    setStatus('Orden de nave o defensa completada y sincronizada con el servidor.');
+  } finally { state.accelerating = false; }
+}
+
 function shipQueueHTML(){
   const sq = activePlanet().shipQueue || [];
   if (!sq.length) return '<div class="empty">No hay naves en construcción.</div>';
@@ -4071,7 +4089,7 @@ function shipQueueHTML(){
     return `<div class="shipq-row">
       <div class="shipq-info"><b>${it.n} × ${SHIPS[it.id].name}</b><span class="mono-cell">${durHMS(rem)}</span></div>
       <div class="shipq-bar"><span style="width:${pct.toFixed(1)}%"></span></div>
-      <button class="btn inline secondary" data-action="ship-cancel" data-i="${i}">Cancelar</button>
+      ${i === 0 ? `<button class="btn inline" data-ship-accelerate="${it.id}">Acelerar · 1 materia oscura</button>` : ''}<button class="btn inline secondary" data-action="ship-cancel" data-i="${i}">Cancelar</button>
     </div>`;
   }).join('');
 }
