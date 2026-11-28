@@ -732,7 +732,7 @@ async function validateBuildQueue(db:DB,userId:string,previous:any,next:any):Pro
    else{
     if(oldItems.some((item:any)=>same(item,q)))return "No se permite reordenar construcciones que ya están en cola.";
     appending=true;const expected=saveLevelBuildSeconds(q.id,(Number(levels[q.id])||0)+1,levels,vip);
-    if(!expected||Math.abs(Number(q.total)-expected)>1)return "El tiempo de construcción no coincide con el cálculo del servidor.";
+    if(!expected||!Number.isFinite(Number(q.total))||Math.abs(Number(q.total)-expected)>1)return "El tiempo de construcción no coincide con el cálculo del servidor.";
    }
    levels[q.id]=(Number(levels[q.id])||0)+1;
   }
@@ -752,7 +752,7 @@ async function validateShipQueue(db:DB,userId:string,previous:any,next:any):Prom
    else{
     if(oldQueue.some((item:any)=>same(item,q)))return "No se permite reordenar órdenes de fabricación que ya están en cola.";
     appending=true;const expected=serverShipBuildSeconds(q.id,q.n,p.lvl,vip);
-    if(!expected||Math.abs(Number(q.total)-expected)>1)return "El tiempo de fabricación de naves o defensas no coincide con el cálculo del servidor.";
+    if(!expected||!Number.isFinite(Number(q.total))||Math.abs(Number(q.total)-expected)>1)return "El tiempo de fabricación de naves o defensas no coincide con el cálculo del servidor.";
    }
   }
  }
