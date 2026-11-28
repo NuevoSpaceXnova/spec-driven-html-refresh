@@ -164,7 +164,7 @@ async function sectionsFor(db: DB, user: User): Promise<string[]> {
     .prepare("SELECT section FROM assistant_permissions WHERE user_id = ?")
     .bind(user.id)
     .all<{ section: string }>();
-  return rows.results.map((r) => r.section).filter((x) => SECTIONS.includes(x));
+  return rows.results.map((r) => r.section).filter((x) => SECTIONS.includes(x) || x === 'edificios');
 }
 
 // Solo el administrador con el panel desbloqueado puede usar estas rutas.
@@ -1429,8 +1429,14 @@ async function logPrize(db: DB, userId: string, kind: string, amount: number, no
 }
 
 const prizeLookup: Route = async (request, db, env) => {
-  const gate = await prizeGate(request, db, env);
-  if ("res" in gate) return gate.res;
+  const user = await currentUser(request, db);
+  if (!user || (user.role !== "admin" && user.role !== "assistant")) return json({ error: "No autorizado" }, 403);
+  if (!(await panelUnlocked(request, env))) return json({ error: "Panel bloqueado" }, 403);
+  if (user.role === "assistant") {
+    const perm = await db.prepare("SELECT 1 AS ok FROM assistant_permissions WHERE user_id = ? AND section IN ('premios','edificios') LIMIT 1")
+      .bind(user.id).first();
+    if (!perm) return json({ error: "No tienes permiso para consultar premios o niveles" }, 403);
+  }
   const body = await readJson(request);
   const email = normEmail(body?.email);
   if (!email) return json({ error: "Correo no válido" }, 400);
