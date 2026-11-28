@@ -1927,9 +1927,16 @@ async function launchExpedition(){
   state.expFlights.push({id: started.expeditionId, endsAt: started.endsAt, target, sel, total, L: state.lvl.ap, planetIndex:state.active});
   const hora = new Date(started.endsAt).toLocaleTimeString('es-ES', {hour:'2-digit', minute:'2-digit'});
   pushLog('ok', 'Flota en camino hacia ' + target + '. Regresa a las ' + hora + '.');
+  saveGame();
+  if (!(await pushCloud())) {
+    await fetch('/api/expedition/roll',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'cancel',expeditionId:started.expeditionId})}).catch(()=>null);
+    await pullCloud();
+    setStatus('El servidor no confirmó el lanzamiento. Se recuperó el estado anterior.',true);
+    return;
+  }
   renderLog();
   refresh();
-  setStatus('Expedición en camino.');
+  setStatus('Expedición lanzada y sincronizada con el servidor.');
 }
 
 // Cuando la flota regresa: reclama el resultado en el servidor y aplica el hallazgo.
