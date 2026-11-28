@@ -2436,7 +2436,7 @@ async function normalizeTimedQueueDisplay(db:DB,userId:string,data:any,at:number
    const key="b:"+i,start=clocks.get(key)??at;let realCursor=start;
    const expected=saveLevelBuildSeconds(p.queue.id,(Number(p.lvl?.[p.queue.id])||0)+1,p.lvl||{},vipUntilMs>realCursor*1000),raw=Number(p.queue.total);
    const seconds=Number.isFinite(raw)&&raw>0&&raw<=365*86400?Math.ceil(raw):expected;
-   p.queue.total=Math.max(1,seconds);realCursor+=Math.ceil(p.queue.total/3);p.queue.end=sim+Math.max(0,realCursor-at);cursor=p.queue.end;
+   p.queue.total=Math.max(1,seconds);realCursor+=p.queue.total;p.queue.end=sim+Math.max(0,realCursor-at);cursor=p.queue.end;
    const levels={...(p.lvl||{})};levels[p.queue.id]=(Number(levels[p.queue.id])||0)+1;
    for(const q of p.queueExtra||[]){const fallback=saveLevelBuildSeconds(q.id,(Number(levels[q.id])||0)+1,levels,vipUntilMs>realCursor*1000),value=Number(q.total),duration=Number.isFinite(value)&&value>0&&value<=365*86400?Math.ceil(value):fallback;q.total=Math.max(1,duration);realCursor+=q.total;q.end=sim+Math.max(0,realCursor-at);cursor=q.end;levels[q.id]=(Number(levels[q.id])||0)+1;}
   }
@@ -2492,7 +2492,7 @@ async function dueTimedWork(db:DB,userId:string,at:number):Promise<boolean>{
  const row=await db.prepare("SELECT data FROM saves WHERE user_id=?").bind(userId).first<{data:string}>();if(!row)return false;let d:any;try{d=JSON.parse(row.data);}catch{return false;}
  const c=await timedClocks(db,userId);
  for(let i=0;i<(d.planets||[]).length;i++){const p=d.planets[i],b=c.get("b:"+i),s=c.get("s:"+i);
-  if(p.queue&&b!=null&&b+Math.ceil(Math.max(1,Number(p.queue.total)||saveLevelBuildSeconds(p.queue.id,(Number(p.lvl?.[p.queue.id])||0)+1,p.lvl||{}))/3)<=at)return true;
+  if(p.queue&&b!=null&&b+Math.max(1,Math.ceil(Number(p.queue.total)||saveLevelBuildSeconds(p.queue.id,(Number(p.lvl?.[p.queue.id])||0)+1,p.lvl||{})))<=at)return true;
   if(p.shipQueue?.length&&s!=null&&s+Math.max(1,Math.ceil(Number(p.shipQueue[0].total)||1))<=at)return true;
  }
  const q=d.resQueue?.[0];if(q){const start=c.get(researchQueueKey(q.id,q.target));if(start!=null&&start+researchSeconds(q.id,q.target)<=at)return true;}
