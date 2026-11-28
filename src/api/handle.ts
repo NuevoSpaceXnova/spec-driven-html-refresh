@@ -1340,20 +1340,76 @@ const expeditionRoll: Route = async (request, db) => {
   if (lastClaim?.rolled_at != null && current - lastClaim.rolled_at < EXPEDITION_CLAIM_COOLDOWN_SECONDS) {
     return json({ error: "Debes esperar 30 segundos entre reclamaciones." }, 429);
   }
+  const saved = await readPrizeSave(db,user.id);
+  if (!saved) return json({error:"No se encontró la partida."},404);
+  const flights = Array.isArray(saved.data.expFlights) ? saved.data.expFlights : [];
+  const flightIndex = flights.findIndex((f:any)=>f && f.id===expeditionId);
+  if (flightIndex<0) return json({error:"La flota de expedición no está en la partida guardada."},409);
+  const flight = flights[flightIndex];
+  const planetIndex = Number.isInteger(flight.planetIndex) ? flight.planetIndex : Number(saved.data.active||0);
+  const planet = saved.data.planets?.[planetIndex];
+  const allowed = ["nc","cz","cr","sp"];
+  if (!planet || !flight.sel || typeof flight.sel!=="object") return json({error:"Datos de expedición no válidos."},409);
+  const sel:Record<string,number> = {};
+  let total=0;
+  for (const key of allowed) {
+    const amount=Number(flight.sel[key]||0);
+    if (!Number.isInteger(amount)||amount<0||amount>1e9) return json({error:"Composición de expedición no válida."},409);
+    sel[key]=amount; total+=amount;
+  }
+  if (total<1) return json({error:"La expedición no contiene naves."},409);
+  const tech = (saved.data.planets||[]).filter((p:any)=>!p.moon).reduce((m:number,p:any)=>Math.max(m,Number(p.lvl?.ap)||0),0);
+  const L=Math.max(0,Math.min(100,tech));
+  const empireClass=String(saved.data.empireClass||"");
+  const weights={res:35+2*L,ship:10+L,event:Math.max(10,35-3*L)};
+  const rand=Math.random()*(weights.res+weights.ship+weights.event);
+  let outcome:"res"|"ship"|"event"="event",cursor=rand;
+  for(const key of ["res","ship","event"] as const){cursor-=weights[key];if(cursor<0){outcome=key;break;}}
+  const found={metal:0,crystal:0,deut:0,ships:0,token:0,dark:0};
+  let event="none", lost:Record<string,number>={};
+  if(outcome==="res"){
+    const resources=["metal","crystal","deut"] as const;
+    const kind=resources[Math.floor(Math.random()*resources.length)];
+    const amount=Math.floor((2000+Math.random()*8000)*(1+0.1*L)*(1+total/50)*(empireClass==="discoverer"?1.2:1));
+    const store=kind==="metal"?"sm":kind==="crystal"?"sc":"tk";
+    const cap=capOfSave(Number(planet.lvl?.[store]||0));
+    const before=Math.max(0,Number(planet.res?.[kind])||0);
+    found[kind]=Math.max(0,Math.min(amount,cap-before));
+    planet.res[kind]=before+found[kind];
+    event="resources";
+  } else if(outcome==="ship"){
+    const key=Math.random()<0.5?"nc":"cz";
+    planet.fleet[key]=(Number(planet.fleet?.[key])||0)+1;
+    found.ships=1; event="ship";
+  } else if(Math.random()<0.5){
+    let left=Math.max(1,Math.round(total*0.2));
+    for(const key of allowed){
+      const take=Math.min(sel[key],left);
+      sel[key]-=take; left-=take;
+      if(take>0) lost[key]=take;
+    }
+    event="pirates";
+  } else event="anomaly";
+  for(const key of allowed) planet.fleet[key]=(Number(planet.fleet?.[key])||0)+(sel[key]||0);
+  flights.splice(flightIndex,1);
+  saved.data.expFlights=flights;
+  const mul=(await vipUntilFor(db,user.id))>Date.now()?VIP_CHANCE_MUL:1;
+  if(Math.random()<EXP_CHANCE.token*mul) found.token=await takeFromReserve(db,"token");
+  if(Math.random()<EXP_CHANCE.dark*mul) found.dark=await takeFromReserve(db,"dark");
+  const claimAt=current;
+  const results=await db.batch([
+    db.prepare("UPDATE saves SET data=?,version=version+1,updated_at=? WHERE user_id=? AND version=?")
+      .bind(JSON.stringify(saved.data),claimAt,user.id,saved.version),
+    db.prepare("UPDATE expeditions SET rolled_at=? WHERE id=? AND user_id=? AND rolled_at IS NULL AND ends_at<=? AND ends_at>?")
+      .bind(claimAt,expeditionId,user.id,claimAt,claimAt-EXPEDITION_EXPIRY_SECONDS)
+  ]);
+  if(!results[0]?.meta?.changes||!results[1]?.meta?.changes) return json({error:"Conflicto al resolver la expedición. Actualiza la partida e inténtalo de nuevo."},409);
+  const balance=found.token>0?await creditToken(db,user.id,found.token,"Hallazgo de expedición"):await ensureWallet(db,user.id);
+  const darkBalance=found.dark>0?await creditDark(db,user.id,found.dark,"Hallazgo de expedición"):
+    (await db.prepare("SELECT dark FROM wallets WHERE user_id=?").bind(user.id).first<{dark:number}>())?.dark??0;
+  return json({ok:true,data:JSON.stringify(saved.data),version:saved.version+1,balance,darkBalance,
+    result:{outcome,event,found,lost,total,level:L}});
 
-  const consumed = await db.prepare("UPDATE expeditions SET rolled_at = ? WHERE id = ? AND user_id = ? AND rolled_at IS NULL AND ends_at <= ? AND ends_at > ?")
-    .bind(current, expeditionId, user.id, current, current - EXPEDITION_EXPIRY_SECONDS).run();
-  if (!consumed.meta || !consumed.meta.changes) return json({ error: "La expedición ya fue reclamada o caducó." }, 409);
-
-  const mul = (await vipUntilFor(db, user.id)) > Date.now() ? VIP_CHANCE_MUL : 1;
-  let token = 0;
-  let dark = 0;
-  if (Math.random() < EXP_CHANCE.token * mul) token = await takeFromReserve(db, "token");
-  if (Math.random() < EXP_CHANCE.dark * mul) dark = await takeFromReserve(db, "dark");
-  const balance = token > 0 ? await creditToken(db, user.id, token, "Hallazgo de expedición") : await ensureWallet(db, user.id);
-  const darkBalance = dark > 0 ? await creditDark(db, user.id, dark) :
-    (await db.prepare("SELECT dark FROM wallets WHERE user_id = ?").bind(user.id).first<{ dark: number }>())?.dark ?? 0;
-  return json({ token, dark, balance, darkBalance });
 };
 
 // Reservas de expedición (solo administración). Cantidad disponible y rango de cada hallazgo.
