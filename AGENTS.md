@@ -137,3 +137,18 @@ No te detengas a preguntar por detalles que el código ya responde.
 - Duración de las expediciones (aprobado): el jugador escribe el destino como `galaxia:sistema:16`. La flota sale al lanzar y regresa tras ida y vuelta. Cada tramo dura al menos 1 hora; las distancias mayores usan la fórmula clásica de OGame con la velocidad de la nave más lenta (velocidades de prueba en `SHIP_SPEED_TEST`, pendientes de reemplazar por los valores de diseño). Distancia: otra galaxia = diferencia × 20.000; otro sistema = diferencia × 95 + 2.700; mismo sistema = diferencia × 5 + 1.000. Galaxias 1 a 9, sistemas 1 a 499. El resultado se reclama en el servidor al regresar la flota (`/api/expedition/roll` con acción `start` o `claim`). Una expedición abierta por cuenta. Pendiente: la fórmula de tiempo no tiene fuente verificada; límite diario de TOKEN; valores de diseño de velocidad.
 - Requisitos de naves por investigación (aprobado): nc Combustión 1; ng Combustión 3; cz Armas 1; ch Armas 2 y Blindaje 1; cr Armas 3 y Blindaje 2; bt Armas 5 y Blindaje 3; ac Armas 6, Blindaje 5 y Energía 5; bm Impulso 3; de Hiperespacial 2 y Energía 9; dr Hiperespacio 3 y Gravitón 1; rc Combustión 2; sp Espionaje 1; sat Energía 1. Los requisitos de astillero no cambian. Pendiente: cola de investigación y tiempos (aprobados como tiempos fijos por investigación, con 1,5 veces por nivel) — todavía sin implementar.
 - Premios del panel (aprobado): TOKEN, materia oscura y VIP son saldos de la cuenta. Metal, cristal y deuterio se dan al planeta principal (pendiente: saldo general de la cuenta). Un premio de metal, cristal o deuterio no puede pasar la capacidad del almacén del planeta principal; el administrador puede subir ese almacén desde el panel antes de dar el premio. El ayudante con el permiso "premios" puede dar a cualquier cuenta, incluida la suya. Cada premio queda en la tabla `prizes`. Los premios se pueden apagar con el interruptor `prizes_enabled` (tabla `app_flags`). Los premios de prueba se reinician en el lanzamiento. El jugador debe recargar la página (F5) para ver el premio.
+
+
+## Regla obligatoria: publicar y verificar cada implementación en Cloudflare
+
+**No existe implementación terminada sin despliegue exitoso y verificación en producción en Cloudflare Workers.** Guardar archivos, crear un commit o hacer push a `main` no basta.
+
+Para cada cambio, sin excepción:
+
+1. Trabaja en `main`; ejecuta las pruebas y el build disponibles y corrige los errores antes de publicar.
+2. Integra el commit en `main` para activar el despliegue Cloudflare conectado al repositorio.
+3. Comprueba el resultado real del despliegue en Cloudflare: estado exitoso, Worker correcto y versión/commit correspondiente.
+4. Abre y prueba la aplicación publicada en la URL de producción. Verifica la interfaz visible y ejecuta el flujo afectado de extremo a extremo (cliente → API → validación → D1/persistencia → respuesta → interfaz), incluida una recarga cuando aplique.
+5. Solo entonces declara la tarea terminada. En el resumen incluye commit, build, despliegue y prueba de producción.
+
+Si no tienes acceso a Cloudflare o no puedes confirmar el despliegue y la versión publicada, no afirmes que se publicó ni que la tarea está terminada: deja el estado explícitamente como **bloqueado/pendiente de publicación**, indica qué acceso o acción falta y conserva el trabajo en `main`. Nunca simules un resultado de despliegue ni confundas el push con la publicación.
