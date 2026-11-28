@@ -2052,7 +2052,7 @@ const fleetResolve:Route=async(request,db)=>{
     if(rival.accountLevel===undefined){rival.accountLevel=0;rival.levelPts=0;rival.levelSince=currentMs;rival.seasonMax=0;}
     const rl=Math.max(0,Math.min(levelPoints.length-1,Number(rival.accountLevel)||0));
     if(r.winner==="attacker"){
-      const rt=accumulated(rl)+(Number(rival.levelPts)||0),nt=Math.max(0,rt-Math.floor(rt*30/100));
+      const rt=accumulated(rl)+(Number(rival.levelPts)||0),nt=Math.max(0,rt-Math.floor(rt*20/100));
       let nl=0;while(nl<levelPoints.length-1&&nt>=accumulated(nl+1))nl++;
       if(nl<rl)rival.levelSince=currentMs;rival.accountLevel=nl;rival.levelPts=nt-accumulated(nl);
     }else{
