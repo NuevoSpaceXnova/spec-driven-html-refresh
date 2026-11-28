@@ -3127,8 +3127,8 @@ async function queueResearch(id){
   const start = Math.max(Math.floor(Date.now() / 1000), resQueueEnd());
   state.resQueue.push({id, target: N, planetIndex: state.active, start, end: start + researchSecondsOf(id, N), darkSpendId});
   saveGame();
-  await pushCloud();
-  setStatus('Investigación en cola: ' + ITEMS[id].name + ' nivel ' + N + '.');
+  if (!(await pushCloud())) { if (darkSpendId) await walletDarkRefund(darkSpendId); await pullCloud(); setStatus('El servidor no confirmó la investigación. Se restauró el estado anterior.',true); return; }
+  setStatus('Investigación en cola y sincronizada: ' + ITEMS[id].name + ' nivel ' + N + '.');
   refresh();
 }
 
@@ -3182,8 +3182,8 @@ async function upgrade(id){
     ex.push({id, total, end: last.end + total, darkSpendId});
   }
   saveGame();
-  await pushCloud();
-  setStatus('Construcción iniciada: ' + it.name + ' nivel ' + N + '.');
+  if (!(await pushCloud())) { if (darkSpendId) await walletDarkRefund(darkSpendId); await pullCloud(); setStatus('El servidor no confirmó la construcción. Se restauró el estado anterior.',true); return; }
+  setStatus('Construcción iniciada y sincronizada: ' + it.name + ' nivel ' + N + '.');
   refresh();
 }
 // Cancela la construcción en curso y devuelve los recursos
@@ -4052,8 +4052,8 @@ async function buildShips(id, qtyOverride){
   queue.push({id, n:q, start, end:start + total, total});
   bumpMission('ships', q);
   saveGame();
-  await pushCloud();
-  setStatus('En cola: ' + q + ' × ' + S.name + ' · ' + durHMS(start + total - state.simSec) + ' restantes.');
+  if (!(await pushCloud())) { await pullCloud(); setStatus('El servidor no confirmó la orden del astillero. Se restauró el estado anterior.',true); return; }
+  setStatus('En cola y sincronizado: ' + q + ' × ' + S.name + ' · ' + durHMS(start + total - state.simSec) + ' restantes.');
   refresh();
 }
 // Cancela una orden de la cola y reembolsa sus recursos; las siguientes se adelantan
