@@ -1363,6 +1363,7 @@ async function creditDark(db: DB, userId: string, amount: number, reason = "Cré
 const expeditionRoll: Route = async (request, db) => {
   const user = await currentUser(request, db);
   if (!user) return json({ error: "No autorizado" }, 401);
+  await processUserTimedState(db,user.id,now(),true);
   const body = await readJson(request);
   const action = String(body?.action ?? "");
   const current = now();
@@ -2006,7 +2007,8 @@ const fleetResolve:Route=async(request,db)=>{
   const user=await currentUser(request,db);if(!user)return json({error:"No autorizado"},401);
   const body=await readJson(request),instant=body?.action==="instant",moveId=String(body?.moveId||"");
   if(!instant&&(!moveId||moveId.length>128))return json({error:"Movimiento no válido."},400);
-  const saved=await readPrizeSave(db,user.id);if(!saved)return json({error:"No se encontró la partida."},404);
+  await processUserTimedState(db,user.id,now(),true);
+ const saved=await readPrizeSave(db,user.id);if(!saved)return json({error:"No se encontró la partida."},404);
   const moves=Array.isArray(saved.data.moves)?saved.data.moves:[];
   const currentMs=Date.now();
   const planetIndex=instant?Number(body?.planetIndex):0;
@@ -2123,7 +2125,8 @@ const fleetHostileResolve:Route=async(request,db)=>{
   const user=await currentUser(request,db);if(!user)return json({error:"No autorizado"},401);
   const body=await readJson(request),moveId=String(body?.moveId||"");
   if(!moveId||moveId.length>128)return json({error:"Movimiento no válido."},400);
-  const saved=await readPrizeSave(db,user.id);if(!saved)return json({error:"No se encontró la partida."},404);
+  await processUserTimedState(db,user.id,now(),true);
+ const saved=await readPrizeSave(db,user.id);if(!saved)return json({error:"No se encontró la partida."},404);
   const moves=Array.isArray(saved.data.moves)?saved.data.moves:[];
   const index=moves.findIndex((m:any)=>m&&m.id===moveId&&m.owner==="enemy");
   if(index<0)return json({error:"La flota hostil ya no está activa."},409);
@@ -2195,7 +2198,8 @@ const fleetReturn:Route=async(request,db)=>{
   const user=await currentUser(request,db);if(!user)return json({error:"No autorizado"},401);
   const body=await readJson(request),moveId=String(body?.moveId||"");
   if(!moveId||moveId.length>128)return json({error:"Movimiento no válido."},400);
-  const saved=await readPrizeSave(db,user.id);if(!saved)return json({error:"No se encontró la partida."},404);
+  await processUserTimedState(db,user.id,now(),true);
+ const saved=await readPrizeSave(db,user.id);if(!saved)return json({error:"No se encontró la partida."},404);
   const moves=Array.isArray(saved.data.moves)?saved.data.moves:[];
   const index=moves.findIndex((m:any)=>m&&m.id===moveId&&m.owner==="own"&&m.phase==="back");
   if(index<0)return json({error:"La flota no está regresando."},409);
@@ -2222,6 +2226,7 @@ const fleetReturn:Route=async(request,db)=>{
 const fleetMissionResolve:Route=async(request,db)=>{
  const user=await currentUser(request,db);if(!user)return json({error:"No autorizado"},401);
  const body=await readJson(request),moveId=String(body?.moveId||"");if(!moveId||moveId.length>128)return json({error:"Movimiento no válido."},400);
+ await processUserTimedState(db,user.id,now(),true);
  const saved=await readPrizeSave(db,user.id);if(!saved)return json({error:"No se encontró la partida."},404);
  const moves=Array.isArray(saved.data.moves)?saved.data.moves:[],index=moves.findIndex((m:any)=>m&&m.id===moveId&&m.owner==="own"&&m.phase==="out");
  if(index<0)return json({error:"La misión ya no está activa."},409);
@@ -2251,6 +2256,7 @@ const fleetAction: Route = async (request, db) => {
   const action = String(body?.action ?? "");
   const moveId = String(body?.moveId ?? "");
   if (!["cancel","accelerate"].includes(action) || !moveId || moveId.length > 128) return json({error:"Acción de flota no válida."},400);
+  await processUserTimedState(db,user.id,now(),true);
   const saved = await readPrizeSave(db,user.id);
   if (!saved) return json({error:"No se encontró la partida."},404);
   const moves = Array.isArray(saved.data.moves) ? saved.data.moves : [];
