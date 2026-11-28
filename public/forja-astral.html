@@ -3128,11 +3128,9 @@ async function accelerateResearch(id,target){
     const r=await fetch('/api/research/accelerate',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,target})}).catch(()=>null);
     const d=r?await r.json().catch(()=>({})):{}; if(typeof d.dark==='number') state.dark=d.dark;
     if(!r || !r.ok){setStatus(d.error || 'No se pudo acelerar.',true);return;}
-    q.end=Math.floor(Date.now()/1000)-1;
-    processQueues();
-    saveGame();
-    if (!(await pushCloud())) { await pullCloud(); setStatus('El servidor no confirmó la investigación. Se restauró el estado guardado.',true); return; }
-    refresh(); setStatus('Investigación completada y sincronizada con el servidor.');
+    await pullCloud();
+    await walletPull();
+    refresh(); setStatus('Investigación completada y confirmada por el servidor.');
   } finally {state.accelerating=false;}
 }
 async function upgrade(id){
@@ -3176,12 +3174,10 @@ async function accelerateBuild(id){
     const d = r ? await r.json().catch(() => ({})) : {};
     if (typeof d.dark === 'number') state.dark = d.dark;
     if (!r || !r.ok) { setStatus(d.error || 'No se pudo acelerar la construcción.', true); return; }
-    P.queue.end = state.simSec; P.queue.total = 0;
-    processQueues();
-    saveGame();
-    if (!(await pushCloud())) { await pullCloud(); setStatus('El servidor no confirmó la construcción. Se restauró el estado guardado.', true); return; }
+    await pullCloud();
+    await walletPull();
     refresh();
-    setStatus('Construcción completada y sincronizada con el servidor.');
+    setStatus('Construcción completada y confirmada por el servidor.');
   } finally { state.accelerating = false; }
 }
 async function cancelBuildItem(index){
@@ -3243,39 +3239,17 @@ function normalizeShipQueueClock(P){
   }
 }
 
-// Completa las construcciones cuyo tiempo ha pasado, en todos los planetas y lunas
+// La interfaz nunca completa colas: solicita al servidor el estado autoritativo cuando vence un reloj.
+let timedRefreshBusy = false;
 function processQueues(){
-  unifyTechLevels();
   const nowSec = Math.floor(Date.now() / 1000);
-  const doneRes = state.resQueue.filter(x => nowSec >= x.end);
-  if (doneRes.length){
-    state.resQueue = state.resQueue.filter(x => nowSec < x.end);
-    doneRes.forEach(x => {
-      state.planets.forEach(P => { if (!P.moon) P.lvl[x.id] = Math.max(P.lvl[x.id] || 0, x.target); });
-      toast('Investigación terminada: ' + ITEMS[x.id].name + ' nivel ' + x.target + '.');
-    });
-    saveGame();
-    pushCloud();
-  }
-  state.planets.forEach(P => {
-    normalizeShipQueueClock(P);
-    let shipsCompleted = false;
-    while (P.shipQueue && P.shipQueue.length && nowSec >= P.shipQueue[0].end){
-      const it = P.shipQueue.shift();
-      P.fleet[it.id] = (P.fleet[it.id] || 0) + it.n;
-      shipsCompleted = true;
-      toast('Naves terminadas: ' + it.n + ' × ' + SHIPS[it.id].name + '.');
-    }
-    if (shipsCompleted){ saveGame(); pushCloud(); }
-    const q = P.queue;
-    if (!q || state.simSec < q.end) return;
-    P.lvl[q.id] = (P.lvl[q.id] || 0) + 1;
-    P.queue = null;
-    if (P.queueExtra && P.queueExtra.length) { const nx = P.queueExtra.shift(); P.queue = {id:nx.id, end: state.simSec + nx.total, total:nx.total, darkSpendId:nx.darkSpendId}; }
-    saveGame();
-    pushCloud();
-    toast((TECH_KEYS.includes(q.id) ? 'Investigación terminada: ' : 'Construcción terminada: ') + ITEMS[q.id].name + ' nivel ' + P.lvl[q.id] + '.');
-  });
+  const dueResearch = (state.resQueue || []).some(q => nowSec >= Number(q.end || Infinity));
+  const dueUnits = (state.planets || []).some(P => P.shipQueue?.length && nowSec >= Number(P.shipQueue[0].end || Infinity));
+  const dueBuildings = (state.planets || []).some(P => P.queue && state.simSec >= Number(P.queue.end || Infinity));
+  if (!(dueResearch || dueUnits || dueBuildings) || timedRefreshBusy || !state.cloudReady || !currentUser()) return;
+  if (localStorage.getItem(SAVE_KEY) !== cloudLast) return;
+  timedRefreshBusy = true;
+  pullCloud().then(() => { refresh(); }).finally(() => { timedRefreshBusy = false; });
 }
 
 // TOKEN de la cuenta: todos los planetas leen y escriben el mismo saldo
