@@ -941,7 +941,7 @@ function validateServerOwnedActions(previous:any,next:any):string|null{
   const spent:Record<number,Record<string,number>>={};
   for(const move of newMoves){
     if(!move||move.owner!=="own"||move.mission!=="attack"||oldIds.has(move.id))continue;
-    if(move.phase!=="out"||!Number.isInteger(move.planet)||move.planet<0||move.planet>=next.planets.length||!/^\\d+:\\d+:\\d+$/.test(String(move.target||"")))return "Orden de ataque no válida.";
+    if(move.phase!=="out"||!Number.isInteger(move.planet)||move.planet<0||move.planet>=next.planets.length||!/^\\d+:\\d+:\\d+$/.test(String(move.target||""))||!Number.isFinite(move.startAt)||!Number.isFinite(move.endAt)||move.endAt<=Date.now()||move.startAt>Date.now()+30000)return "Orden de ataque no válida.";
     if(!move.fleet||typeof move.fleet!=="object")return "Composición de ataque no válida.";
     let total=0;spent[move.planet]=spent[move.planet]||{};
     for(const [key,value] of Object.entries(move.fleet)){
@@ -1959,6 +1959,8 @@ const fleetResolve:Route=async(request,db)=>{
   const planetIndex=instant?Number(body?.planetIndex):0;
   const origin=instant?saved.data.planets?.[planetIndex]:null;
   const move=instant?{id:"instant-"+crypto.randomUUID(),owner:"own",mission:"attack",phase:"out",endAt:currentMs,target:String(body?.target||""),fleet:Object.fromEntries(["nc","ng","cz","ch","cr","bt","ac","bm","de","dr","rc","sp","co"].map(k=>[k,Number(origin?.fleet?.[k]||0)])),planet:planetIndex,back:0}:moves.find((m:any)=>m&&m.id===moveId&&m.owner==="own");
+  const originPlanet=instant?origin:saved.data.planets?.[Number(move?.planet)];
+  if(!instant&&(!originPlanet||!Number.isInteger(Number(move.planet))))return json({error:"No se encontró el planeta de origen del ataque."},409);
   if(!move||move.mission!=="attack"||move.phase!=="out")return json({error:"El ataque no está activo."},409);
   if(!instant&&Number(move.endAt)>currentMs)return json({error:"La flota todavía está en camino."},425);
   if(instant&&(!origin||!Number.isInteger(planetIndex)||planetIndex<0||planetIndex>=20))return json({error:"Planeta de origen no válido."},400);
@@ -1966,7 +1968,7 @@ const fleetResolve:Route=async(request,db)=>{
   saved.data.galaxy=galaxy;
   const base=serverPlanet(targetId);if(!base)return json({error:"Coordenadas del objetivo no válidas."},409);
   const home=()=>{if(!instant){move.phase="back";move.endAt=currentMs+Math.max(20,Math.min(86400,Number(move.back)||20))*1000;}};
-  if(!base.occupied||colonies[targetId]){
+  if(!base.occupied||colonies[targetId]||(saved.data.planets||[]).some((p:any)=>!p.moon&&p.coords===targetId)){
     if(instant)return json({error:"El objetivo está vacío o pertenece a tu imperio."},409);
     home();if(!(await writePrizeSave(db,user.id,saved.data,saved.version)))return json({error:"Conflicto al guardar el regreso."},409);return json({ok:true,skipped:true,data:JSON.stringify(saved.data),version:saved.version+1});
   }
