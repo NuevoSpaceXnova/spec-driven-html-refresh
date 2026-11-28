@@ -1265,6 +1265,22 @@ async function expeditionRoll(expeditionId){
   if (typeof d.darkBalance === 'number') state.dark = d.darkBalance;
   return {token: d.token || 0, dark: d.dark || 0, failed:false};
 }
+async function expeditionAction(action, expeditionId){
+  const r = await fetch('/api/expedition/roll', {method:'POST', credentials:'same-origin', headers:{'Content-Type':'application/json'}, body:JSON.stringify({action, expeditionId})}).catch(() => null);
+  const d = r ? await r.json().catch(() => ({})) : {};
+  if (!r || !r.ok){ if (typeof d.dark === 'number') state.dark = d.dark; setStatus(d.error || 'No se pudo completar la acción de expedición.', true); return false; }
+  if (typeof d.dark === 'number') state.dark = d.dark;
+  if (d.data){
+    localStorage.setItem(SAVE_KEY,d.data);
+    localStorage.setItem(cloudVerKey(),String(d.version));
+    cloudLast=d.data;
+    loadGame(d.data);
+  }
+  setStatus(action === 'cancel' ? 'Expedición cancelada en el servidor. Las naves regresaron al hangar.' : 'Expedición acelerada con 1 materia oscura.');
+  refresh();
+  if (action === 'accelerate') checkExpeditions();
+  return true;
+}
 async function walletSpend(amount, reason){
   const r = await fetch('/api/wallet/spend', {method:'POST', credentials:'same-origin', headers:{'Content-Type':'application/json'}, body:JSON.stringify({amount, reason})}).catch(() => null);
   const d = r ? await r.json().catch(() => ({})) : {};
@@ -1399,6 +1415,8 @@ function handleFase2Click(e){
       case 'mkt-filter': mktState().filter = act.dataset.f; render(); return;
       case 'explore': exploreFromInputs(); return;
       case 'launch-exp': launchExpedition(); return;
+      case 'exp-cancel': expeditionAction('cancel', act.dataset.id); return;
+      case 'exp-accelerate': expeditionAction('accelerate', act.dataset.id); return;
       case 'create-alliance': createAlliance(); return;
       case 'post-msg': postMessage(); return;
       case 'claim-tribute': claimTribute(); return;
@@ -1906,7 +1924,7 @@ async function launchExpedition(){
   const started = await expeditionStart(target, speed);
   if (!started) return;
   EXP_SHIPS.forEach(k => { state.fleet[k] -= sel[k]; });        // las naves salen del hangar
-  state.expFlights.push({id: started.expeditionId, endsAt: started.endsAt, target, sel, total, L: state.lvl.ap});
+  state.expFlights.push({id: started.expeditionId, endsAt: started.endsAt, target, sel, total, L: state.lvl.ap, planetIndex:state.active});
   const hora = new Date(started.endsAt).toLocaleTimeString('es-ES', {hour:'2-digit', minute:'2-digit'});
   pushLog('ok', 'Flota en camino hacia ' + target + '. Regresa a las ' + hora + '.');
   renderLog();
@@ -1981,6 +1999,7 @@ function viewExpeditions(){
   const inputs = EXP_SHIPS.map(k => `
     <label class="field">${SHIPS[k].name}<span class="muted">En hangar: <span class="mono" data-bind="hangar:${k}"></span></span>
       <input class="qty" type="number" min="0" value="0" data-exp="${k}" aria-label="Cantidad de ${SHIPS[k].name}"></label>`).join('');
+  const flights = state.expFlights.map(f => `<div class="panel" style="margin:8px 0;padding:10px"><b>Expedición ${esc(f.target || '')}</b><div class="page-sub">Regreso: ${new Date(f.endsAt).toLocaleString('es-ES')}</div><div class="form-stack" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn secondary" data-action="exp-cancel" data-id="${esc(f.id)}">Cancelar y recuperar naves</button><button class="btn" data-action="exp-accelerate" data-id="${esc(f.id)}">Acelerar · 1 materia oscura</button></div></div>`).join('');
   return `
     <h1 class="page-title">Expediciones y Misiones</h1>
     <p class="page-sub">Destino: Espacio Profundo (Posición 16). Los resultados dependen del nivel de Astrofísica.</p>
@@ -1997,6 +2016,7 @@ function viewExpeditions(){
       </section>
       <section class="panel pad">
         <h2 class="section-title" style="margin-top:0">Bitácora de la flota</h2>
+        ${flights || '<div class="empty">No hay expediciones activas.</div>'}
         <div id="exp-log" class="form-stack"></div>
       </section>
     </div>
