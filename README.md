@@ -123,3 +123,18 @@ La verificación de publicación se realiza **directamente mediante la conexión
 - Si la conexión de Cloudflare no está disponible o la verificación falla, dejar la tarea como **pendiente de publicación/verificación**. Nunca afirmar que se publicó basándose solo en GitHub.
 
 **Regla permanente:** utilizar la conexión de Cloudflare para verificar directamente todas las publicaciones. Un cambio no está terminado hasta que Cloudflare confirme la versión activa y se haya comprobado el comportamiento en producción.
+
+
+## Motor de tiempo autoritativo (servidor)
+
+Todas las actividades con duración deben seguir el reloj real del servidor y continuar mientras el navegador esté cerrado. La interfaz solo muestra contadores y consulta el estado confirmado; no puede completar colas, resolver combates ni reclamar expediciones por su cuenta.
+
+- El Worker ejecuta `processScheduledGameEvents` mediante el evento `scheduled` cada minuto (`triggers.crons` en `wrangler.jsonc`).
+- D1 es la fuente de verdad para los relojes y resultados. La tabla existente `save_queue_checks` conserva los relojes de cola y los checkpoints internos `clock` y `sched`; no borrar ni reutilizar esas claves para otra función.
+- `simSec` y la producción offline se avanzan en el servidor. La producción se calcula por segmentos cronológicos cuando una construcción, investigación o unidad termina durante el intervalo.
+- Edificios, investigaciones, naves y defensas se completan en el servidor. Las duraciones de naves/defensas, vuelos, combustible, capacidad y carga se validan con fórmulas del servidor.
+- Llegadas y regresos de ataques, reciclaje, transporte, despliegue, espionaje y expediciones se procesan en el servidor. Los resultados de combate y expedición no dependen de `tick()`, `processQueues()` ni de que el jugador esté conectado.
+- Acelerar una actividad cuesta exactamente 1 materia oscura y el servidor debe completar/resolver y persistir la actividad en la misma operación lógica. No basta con cambiar un contador o una fecha en el navegador.
+- Los cambios temporales deben ser idempotentes, protegidos contra concurrencia y contra reenvíos. Nunca aceptar duraciones, resultados, combustible o costes calculados únicamente por el cliente.
+- Antes de cambiar el motor, probar el cierre del navegador y la reentrada, finalización offline, aceleración con/sin saldo, recarga, concurrencia y manipulación del reloj del cliente.
+- Si se modifica el esquema D1, entregar la migración SQL exacta y verificarla. La implementación del motor actual usa las tablas D1 existentes y no requiere una migración adicional.
