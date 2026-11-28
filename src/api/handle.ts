@@ -1477,7 +1477,7 @@ const prizeGrant: Route = async (request, db, env) => {
       return json({ error: `Supera la capacidad del almacén de este planeta. Lo máximo que puedes dar ahora es ${Math.max(0, local.cap - local.stock)}.` }, 409);
     }
     planet.res[kind] = local.stock + amount;
-    if (!(await writePrizeSaveAndLog(db, target.id, save.data, save.version, kind, amount, note, user.email))) {
+    if (!(await writePrizeSaveAndLog(db, target.id, save.data, save.version, kind, amount, note, gate.user.email))) {
       return json({ error: "La partida del jugador cambió al mismo tiempo. Inténtalo de nuevo." }, 409);
     }
   } else if (kind === "token") {
