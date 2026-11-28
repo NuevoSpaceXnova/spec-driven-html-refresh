@@ -2281,9 +2281,9 @@ function completeTimedQueues(data:any,clocks:Map<string,number>,nowSec:number):b
  }
  return changed;
 }
-async function normalizeTimedQueueDisplay(db:DB,userId:string,data:any,at:number):Promise<void>{
- const rows=await db.prepare("SELECT queue_key,started_at FROM save_queue_checks WHERE user_id=? AND queue_key NOT IN ('clock','sched')").bind(userId).all<{queue_key:string;started_at:number}>();
- const clocks=new Map((rows.results||[]).map(x=>[x.queue_key,Number(x.started_at)]));
+async function normalizeTimedQueueDisplay(db:DB,userId:string,data:any,at:number,provided?:Map<string,number>):Promise<void>{
+ let clocks=provided;
+ if(!clocks){const rows=await db.prepare("SELECT queue_key,started_at FROM save_queue_checks WHERE user_id=? AND queue_key NOT IN ('clock','sched')").bind(userId).all<{queue_key:string;started_at:number}>();clocks=new Map((rows.results||[]).map(x=>[x.queue_key,Number(x.started_at)]));}
  const sim=Number(data.simSec)||0;
  for(let i=0;i<(data.planets||[]).length;i++){
   const p=data.planets[i];let cursor=sim;
@@ -2313,7 +2313,7 @@ async function processUserTimedState(db:DB,userId:string,at:number,force:boolean
   }
   data.simSec=(Number(data.simSec)||0)+elapsed;
  }
- await normalizeTimedQueueDisplay(db,userId,data,at);
+ await normalizeTimedQueueDisplay(db,userId,data,at,clocks);
  const upd=await db.prepare("UPDATE saves SET data=?,version=version+1,updated_at=? WHERE user_id=? AND version=?").bind(JSON.stringify(data),at,userId,row.version).run();
  if(!upd.meta?.changes)return false;
  const stmts:BoundStmt[]=[db.prepare("INSERT INTO save_queue_checks(user_id,queue_key,started_at) VALUES(?,'clock',?) ON CONFLICT(user_id,queue_key) DO UPDATE SET started_at=excluded.started_at").bind(userId,at)];
