@@ -2021,23 +2021,19 @@ function serverCombat(att:any,attTech:any,def:any,defTech:any,bonusAtt:number,bo
 }
 const fleetResolve:Route=async(request,db)=>{
   const user=await currentUser(request,db);if(!user)return json({error:"No autorizado"},401);
-  const body=await readJson(request),instant=body?.action==="instant",moveId=String(body?.moveId||"");
-  if(!instant&&(!moveId||moveId.length>128))return json({error:"Movimiento no válido."},400);
+  const body=await readJson(request),moveId=String(body?.moveId||"");
+  if(!moveId||moveId.length>128)return json({error:"Movimiento no válido."},400);
   await processUserTimedState(db,user.id,now(),true);
- const saved=await readPrizeSave(db,user.id);if(!saved)return json({error:"No se encontró la partida."},404);
+  const saved=await readPrizeSave(db,user.id);if(!saved)return json({error:"No se encontró la partida."},404);
   const moves=Array.isArray(saved.data.moves)?saved.data.moves:[];
   const currentMs=Date.now();
-  const planetIndex=instant?Number(body?.planetIndex):0;
-  const origin=instant?saved.data.planets?.[planetIndex]:null;
-  const move=instant?{id:"instant-"+crypto.randomUUID(),owner:"own",mission:"attack",phase:"out",endAt:currentMs,target:String(body?.target||""),fleet:Object.fromEntries(["nc","ng","cz","ch","cr","bt","ac","bm","de","dr","rc","sp","co"].map(k=>[k,Number(origin?.fleet?.[k]||0)])),planet:planetIndex,back:0}:moves.find((m:any)=>m&&m.id===moveId&&m.owner==="own");
-  const originPlanet=instant?origin:saved.data.planets?.[Number(move?.planet)];
-  if(!instant&&(!originPlanet||!Number.isInteger(Number(move.planet))))return json({error:"No se encontró el planeta de origen del ataque."},409);
-  if(!move||move.owner!=="own"||move.phase!=="out")return json({error:"La misión ya no está activa."},409);
-  if(!instant&&Number(move.endAt)>currentMs)return json({error:"La flota todavía está en camino."},425);
-  if(instant&&move.mission!=="attack")return json({error:"Misión no válida."},400);
-  if(instant&&(!origin||!Number.isInteger(planetIndex)||planetIndex<0||planetIndex>=20))return json({error:"Planeta de origen no válido."},400);
+  const move=moves.find((m:any)=>m&&m.id===moveId&&m.owner==="own");
+  if(!move||move.owner!=="own"||move.phase!=="out"||!["attack","recycle"].includes(String(move.mission)))return json({error:"La misión ya no está activa."},409);
+  if(Number(move.endAt)>currentMs)return json({error:"La flota todavía está en camino."},425);
+  const originPlanet=saved.data.planets?.[Number(move.planet)];
+  if(!originPlanet||!Number.isInteger(Number(move.planet)))return json({error:"No se encontró el planeta de origen del ataque."},409);
   const targetId=String(move.target||"");
-  if(!instant&&move.mission==="recycle"){
+  if(move.mission==="recycle"){
     if(!/^\d+:\d+:\d+$/.test(targetId)||!Number.isInteger(move.fleet?.rc)||move.fleet.rc<1)return json({error:"Orden de reciclaje no válida."},409);
     const debris=saved.data.debris||{},field=debris[targetId];
     const capacity=Number(move.fleet.rc)*20000*(1+0.05*Math.max(0,...(saved.data.planets||[]).filter((p:any)=>!p.moon).map((p:any)=>Number(p.lvl?.hy)||0)));
@@ -2059,9 +2055,8 @@ const fleetResolve:Route=async(request,db)=>{
   const galaxy=saved.data.galaxy||{},colonies=galaxy.colonies||{};
   saved.data.galaxy=galaxy;
   const base=serverPlanet(targetId);if(!base)return json({error:"Coordenadas del objetivo no válidas."},409);
-  const home=()=>{if(!instant){move.phase="back";move.endAt=currentMs+Math.max(20,Math.min(86400,Number(move.back)||20))*1000;}};
+  const home=()=>{move.phase="back";move.endAt=currentMs+Math.max(20,Math.min(86400,Number(move.back)||20))*1000;};
   if(!base.occupied||colonies[targetId]||(saved.data.planets||[]).some((p:any)=>!p.moon&&p.coords===targetId)){
-    if(instant)return json({error:"El objetivo está vacío o pertenece a tu imperio."},409);
     home();if(!(await writePrizeSave(db,user.id,saved.data,saved.version)))return json({error:"Conflicto al guardar el regreso."},409);return json({ok:true,skipped:true,data:JSON.stringify(saved.data),version:saved.version+1});
   }
   const dmgMap=galaxy.dmg||{},lootMap=galaxy.looted||{},priorDmg=dmgMap[targetId]||{},priorLoot=lootMap[targetId]||{};
@@ -2088,16 +2083,9 @@ const fleetResolve:Route=async(request,db)=>{
   }
   move.fleet=Object.fromEntries(Object.entries(r.aEnd).filter(([,n])=>Number(n)>0));
   move.cargo=loot;home();
-  if(instant){
-    origin.fleet=origin.fleet||{};
-    for(const k of ["nc","ng","cz","ch","cr","bt","ac","bm","de","dr","rc","sp","co"])origin.fleet[k]=0;
-    for(const [k,n] of Object.entries(move.fleet))origin.fleet[k]=(origin.fleet[k]||0)+Number(n);
-    for(const k of ["metal","crystal","deut"]){const store=k==="metal"?"sm":k==="crystal"?"sc":"tk";origin.res[k]=Math.min(capOfSave(Number(origin.lvl?.[store]||0)),(Number(origin.res?.[k])||0)+(loot as any)[k]);}
-  } else {
-    const moveIndex=moves.findIndex((m:any)=>m&&m.id===moveId);
-    if(moveIndex>=0)moves[moveIndex]=move;
-    saved.data.moves=moves;
-  }
+  const moveIndex=moves.findIndex((m:any)=>m&&m.id===moveId);
+  if(moveIndex>=0)moves[moveIndex]=move;
+  saved.data.moves=moves;
   const levelPoints=[1000,2000,5000,10000,25000,60000];
   const accountLevel=Math.max(0,Math.min(levelPoints.length-1,Number(saved.data.accountLevel)||0));
   const accumulated=(level:number)=>levelPoints.slice(0,level).reduce((n,v)=>n+v,0);
