@@ -962,6 +962,8 @@ function validateServerOwnedActions(previous:any,next:any):string|null{
  }
  const oldIds=new Set(oldMoves.map((m:any)=>m?.id)),spent:Record<number,Record<string,number>>={},resourceSpend:Record<number,{metal:number;crystal:number;deut:number}>={};
  for(const move of newMoves){
+  if(move?.owner==="enemy"&&!oldIds.has(move.id))return "Las flotas hostiles solo pueden crearse desde el servidor.";
+  if(move?.owner==="own"&&!oldIds.has(move.id)&&!managed.includes(String(move.mission)))return "Tipo de misión no admitido por el servidor.";
   if(!move||move.owner!=="own"||!managed.includes(String(move.mission))||oldIds.has(move.id))continue;
   const nowMs=Date.now();
   if(move.phase!=="out"||!Number.isInteger(move.planet)||move.planet<0||move.planet>=next.planets.length||!Number.isFinite(move.startAt)||!Number.isFinite(move.endAt)||move.endAt<=nowMs||move.startAt>nowMs+30000)return "Orden de flota no válida.";
