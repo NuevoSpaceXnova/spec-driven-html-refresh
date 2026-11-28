@@ -1937,8 +1937,41 @@ const fleetResolve:Route=async(request,db)=>{
     if(moveIndex>=0)moves[moveIndex]=move;
     saved.data.moves=moves;
   }
-  if(r.winner==="attacker")saved.data.levelPts=(Number(saved.data.levelPts)||0)+50;
-  else {const total=Math.max(0,Number(saved.data.levelPts)||0);saved.data.levelPts=Math.max(0,total-Math.floor(total*30/100));}
+  const levelPoints=[1000,2000,5000,10000,25000,60000];
+  const accountLevel=Math.max(0,Math.min(levelPoints.length-1,Number(saved.data.accountLevel)||0));
+  const accumulated=(level:number)=>levelPoints.slice(0,level).reduce((n,v)=>n+v,0);
+  if(r.winner==="attacker"){
+    saved.data.levelPts=(Number(saved.data.levelPts)||0)+50;
+    let lvl=accountLevel;
+    while(lvl<levelPoints.length-1&&currentMs-(Number(saved.data.levelSince)||currentMs)>=3*24*3600*1000&&saved.data.levelPts>=levelPoints[lvl]){
+      saved.data.levelPts-=levelPoints[lvl];lvl++;saved.data.levelSince=currentMs;saved.data.seasonMax=Math.max(Number(saved.data.seasonMax)||0,lvl);
+    }
+    saved.data.accountLevel=lvl;
+  } else {
+    const total=accumulated(accountLevel)+(Number(saved.data.levelPts)||0);
+    const vip=Number(saved.data.vipUntil||0)>currentMs;
+    const pct=vip?15:30;
+    const nextTotal=Math.max(0,total-Math.floor(total*pct/100));
+    let lvl=0;while(lvl<levelPoints.length-1&&nextTotal>=accumulated(lvl+1))lvl++;
+    if(lvl<accountLevel)saved.data.levelSince=currentMs;
+    saved.data.accountLevel=lvl;saved.data.levelPts=nextTotal-accumulated(lvl);
+  }
+  const rivals=saved.data.ranking?.rivals;
+  const rival=Array.isArray(rivals)?rivals.find((x:any)=>x&&x.name===base.owner):null;
+  if(rival){
+    if(rival.accountLevel===undefined){rival.accountLevel=0;rival.levelPts=0;rival.levelSince=currentMs;rival.seasonMax=0;}
+    const rl=Math.max(0,Math.min(levelPoints.length-1,Number(rival.accountLevel)||0));
+    if(r.winner==="attacker"){
+      const rt=accumulated(rl)+(Number(rival.levelPts)||0),nt=Math.max(0,rt-Math.floor(rt*30/100));
+      let nl=0;while(nl<levelPoints.length-1&&nt>=accumulated(nl+1))nl++;
+      if(nl<rl)rival.levelSince=currentMs;rival.accountLevel=nl;rival.levelPts=nt-accumulated(nl);
+    }else{
+      rival.levelPts=(Number(rival.levelPts)||0)+50;
+      if(currentMs-(Number(rival.levelSince)||currentMs)>=3*24*3600*1000&&rival.levelPts>=levelPoints[rl]){
+        rival.levelPts-=levelPoints[rl];rival.accountLevel=rl+1;rival.seasonMax=Math.max(Number(rival.seasonMax)||0,rl+1);rival.levelSince=currentMs;
+      }
+    }
+  }
   if(!(await writePrizeSave(db,user.id,saved.data,saved.version)))return json({error:"Conflicto al guardar el resultado del combate."},409);
   return json({ok:true,data:JSON.stringify(saved.data),version:saved.version+1,result:r,loot,target:{id:targetId,name:base.name,owner:base.owner}});
 };
