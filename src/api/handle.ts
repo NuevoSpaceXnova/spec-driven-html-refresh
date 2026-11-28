@@ -780,6 +780,14 @@ async function validateTimedGrowth(db: DB, userId: string, previous: any, next: 
 function saveCheckPlanetId(p: any): string {
   return String(p.coords || "") + "|" + (p.moon ? "moon" : "planet");
 }
+async function syncSaveCheckMaxShips(db:DB,userId:string,data:any,at:number):Promise<void>{
+ for(const p of data.planets||[]){
+  const pid=saveCheckPlanetId(p),row=await db.prepare("SELECT max_ships FROM save_checks WHERE user_id=? AND planet_id=?").bind(userId,pid).first<{max_ships:string}>();
+  let historical:Record<string,number>={};try{historical=JSON.parse(row?.max_ships||"{}");}catch{}
+  for(const id of SAVE_UNIT_KEYS)historical[id]=Math.max(Number(historical[id])||0,Number(p.fleet?.[id])||0);
+  await db.prepare("INSERT INTO save_checks(user_id,planet_id,metal,crystal,deuterium,max_ships,checked_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(user_id,planet_id) DO UPDATE SET metal=excluded.metal,crystal=excluded.crystal,deuterium=excluded.deuterium,max_ships=excluded.max_ships,checked_at=excluded.checked_at").bind(userId,pid,p.res.metal,p.res.crystal,p.res.deut,JSON.stringify(historical),at).run();
+ }
+}
 // Cola de investigación del imperio. Valida que cada nivel nuevo tenga su reloj cumplido.
 async function validateResearch(db: DB, userId: string, previous: any, next: any, currentTime: number): Promise<string> {
   const prevQ: any[] = Array.isArray(previous.resQueue) ? previous.resQueue : [];
@@ -1494,6 +1502,7 @@ const expeditionRoll: Route = async (request, db) => {
       db.prepare("UPDATE expeditions SET rolled_at=? WHERE id=? AND user_id=? AND rolled_at IS NULL AND EXISTS(SELECT 1 FROM saves WHERE user_id=? AND version=? AND data=?)").bind(expiredAt,expeditionId,user.id,user.id,expiredSave.version+1,expiredText)
     ]);
     if(!batch[0]?.meta?.changes||!batch[1]?.meta?.changes)return json({error:"Conflicto al recuperar la expedición caducada."},409);
+    await syncSaveCheckMaxShips(db,user.id,expiredSave.data,expiredAt);
     return json({ok:true,expired:true,data:JSON.stringify(expiredSave.data),version:expiredSave.version+1,result:{event:"expired",found:{metal:0,crystal:0,deut:0,ships:0,token:0,dark:0}}});
   }
 
@@ -1567,6 +1576,7 @@ const expeditionRoll: Route = async (request, db) => {
       .bind(claimAt,expeditionId,user.id,claimAt,claimAt-EXPEDITION_EXPIRY_SECONDS,user.id,saved.version+1,claimText)
   ]);
   if(!results[0]?.meta?.changes||!results[1]?.meta?.changes) return json({error:"Conflicto al resolver la expedición. Actualiza la partida e inténtalo de nuevo."},409);
+  await syncSaveCheckMaxShips(db,user.id,saved.data,claimAt);
   const balance=found.token>0?await creditToken(db,user.id,found.token,"Hallazgo de expedición"):await ensureWallet(db,user.id);
   const darkBalance=found.dark>0?await creditDark(db,user.id,found.dark,"Hallazgo de expedición"):
     (await db.prepare("SELECT dark FROM wallets WHERE user_id=?").bind(user.id).first<{dark:number}>())?.dark??0;
