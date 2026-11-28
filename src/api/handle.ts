@@ -1064,7 +1064,8 @@ const savePut: Route = async (request, db) => {
   const fleetError = await validateHistoricalFleetGrowth(db, user.id, previous, parsed, checks, currentTime, elapsed);
   if (fleetError) return rejectSave(db, user.id, fleetError);
   const clipped = clipSaveResources(parsed);
-  await normalizeTimedQueueDisplay(db,user.id,parsed,currentTime);
+  const vipUntilMs = await vipUntilFor(db,user.id);
+  await normalizeTimedQueueDisplay(db,user.id,parsed,currentTime,undefined,vipUntilMs);
   const cleanAfterClip = JSON.stringify(parsed);
   const statements: BoundStmt[] = [
     db.prepare("UPDATE saves SET data = ?, version = version + 1, updated_at = ? WHERE user_id = ? AND version = ?")
@@ -2360,7 +2361,7 @@ function advanceTimedQueuesChronologically(data:any,clocks:Map<string,number>,fr
  if(toSec>cursor)produceServerSegment(data,toSec-cursor,toSec,vipUntilMs);
  return changed;
 }
-async function normalizeTimedQueueDisplay(db:DB,userId:string,data:any,at:number,provided?:Map<string,number>):Promise<void>{
+async function normalizeTimedQueueDisplay(db:DB,userId:string,data:any,at:number,provided?:Map<string,number>,vipUntilMs=0):Promise<void>{
  let clocks:Map<string,number>;
  if(provided)clocks=provided;else{const rows=await db.prepare("SELECT queue_key,started_at FROM save_queue_checks WHERE user_id=? AND queue_key NOT IN ('clock','sched')").bind(userId).all<{queue_key:string;started_at:number}>();clocks=new Map((rows.results||[]).map(x=>[x.queue_key,Number(x.started_at)] as [string,number]));}
  const sim=Number(data.simSec)||0;
@@ -2373,7 +2374,12 @@ async function normalizeTimedQueueDisplay(db:DB,userId:string,data:any,at:number
    const levels={...(p.lvl||{})};levels[p.queue.id]=(Number(levels[p.queue.id])||0)+1;
    for(const q of p.queueExtra||[]){const duration=Math.max(1,Number(q.total)||saveLevelBuildSeconds(q.id,(Number(levels[q.id])||0)+1,levels));q.total=duration;realCursor+=Math.ceil(duration/3);q.end=sim+Math.max(0,realCursor-at);cursor=q.end;levels[q.id]=(Number(levels[q.id])||0)+1;}
   }
-  if(p.shipQueue?.length){let start=clocks.get("s:"+i)??at;for(const q of p.shipQueue){q.start=start;q.end=start+Math.max(1,Math.ceil(Number(q.total)||1));start=q.end;}}
+  if(p.shipQueue?.length){let start=clocks.get("s:"+i)??at;for(const q of p.shipQueue){
+    const raw=Number(q.total),expected=serverShipBuildSeconds(q.id,Number(q.n)||1,p.lvl||{},vipUntilMs>start*1000);
+    let total=Number.isFinite(raw)&&raw>0?Math.ceil(raw):expected;
+    if(!total||total>365*86400)total=expected;
+    q.total=Math.max(1,total);q.start=start;q.end=start+q.total;start=q.end;
+  }}
  }
  let researchCursor=at;
  for(const q of data.resQueue||[]){const key=researchQueueKey(q.id,q.target),start=clocks.get(key)??researchCursor;q.start=start;q.end=start+researchSeconds(q.id,q.target);researchCursor=q.end;}
@@ -2394,7 +2400,7 @@ async function processUserTimedState(db:DB,userId:string,at:number,force:boolean
  if(!force&&!dueQueue&&!exp&&!moveDue)return false;
  if(force&&elapsed===0&&!dueQueue&&!exp&&!moveDue)return false;
  advanceTimedQueuesChronologically(data,clocks,fromSec,at,vipUntilMs);
- await normalizeTimedQueueDisplay(db,userId,data,at,clocks);
+ await normalizeTimedQueueDisplay(db,userId,data,at,clocks,vipUntilMs);
  const dataText=JSON.stringify(data),nextVersion=row.version+1;
  const guard="EXISTS (SELECT 1 FROM saves WHERE user_id=? AND version=? AND data=?)";
  const guardArgs=[userId,nextVersion,dataText];
