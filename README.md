@@ -150,3 +150,16 @@ Todas las actividades con duración deben seguir el reloj real del servidor y co
 
 
 Ejemplos de contador obligatorio: `66 minutos → 01:06:00`; `25 horas → 1 día 01:00:00`.
+
+
+## Motor de tiempo autoritativo (obligatorio)
+
+Todo proceso que tenga duración debe continuar aunque el jugador cierre el navegador. El reloj y la finalización son responsabilidad del servidor (Cloudflare Workers + D1); JavaScript solo presenta el estado recibido y solicita acciones.
+
+- Mantener relojes persistentes en D1 para construcción de edificios, investigaciones y colas de naves/defensas. Nunca depender de temporizadores del navegador, performance.now(), simSec del navegador o una pestaña abierta para completar una orden.
+- El Cron de Cloudflare * * * * * debe permanecer habilitado y su handler scheduled debe ejecutar processScheduledGameEvents. Verificarlo directamente en Cloudflare después de cada publicación.
+- El procesador debe reparar relojes ausentes de partidas antiguas sin reiniciar órdenes existentes, completar colas vencidas cronológicamente y procesar expediciones, ataques, misiones y retornos pendientes.
+- Toda operación de acelerar debe tener endpoint de servidor. El servidor valida usuario, orden activa, saldo y tipo de misión; descuenta exactamente 1 materia oscura una sola vez; guarda el resultado en D1 y devuelve el estado actualizado. Ante conflicto o fallo, debe reembolsar sin duplicar recompensas.
+- La interfaz no puede adjudicar niveles, naves, defensas, botín, resultados de combate, recompensas de expedición ni saldos. No confiar en fechas, duración o resultados enviados por el navegador.
+- Los relojes se expresan con unidades explícitas (segundos Unix en servidor y milisegundos Unix para movimientos que así estén definidos). No mezclar simSec con epoch. Los temporizadores visibles deben usar HH:MM:SS y, si corresponde, días.
+- Toda modificación del motor temporal debe incluir pruebas/build, publicación completa en Cloudflare y verificación directa de versión activa, Cron y flujo real en producción. GitHub por sí solo no confirma la publicación.
