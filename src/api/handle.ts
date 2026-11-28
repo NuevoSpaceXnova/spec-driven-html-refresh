@@ -446,7 +446,7 @@ function clipSaveResources(data: any): boolean {
   }
   return normalized;
 }
-function saveBuildingCost(id: string, level: number): {metal:number; crystal:number; deut:number} {
+export function saveBuildingCost(id: string, level: number): {metal:number; crystal:number; deut:number} {
   const costs: Record<string,[number,number,number,number]> = {
     mm:[60,15,0,1.5], mc:[48,24,0,1.6], ds:[225,75,0,1.5], sol:[75,30,0,1.5],
     sm:[1000,250,0,1.6], sc:[1000,500,0,1.6], tk:[1000,1000,0,1.6],
@@ -459,7 +459,7 @@ function saveBuildingCost(id: string, level: number): {metal:number; crystal:num
   const f = Math.pow(c[3], level - 1);
   return {metal:Math.floor(c[0]*f), crystal:Math.floor(c[1]*f), deut:Math.floor(c[2]*f)};
 }
-function saveLevelBuildSeconds(id: string, targetLevel: number, levels: any, vip = false): number {
+export function saveLevelBuildSeconds(id: string, targetLevel: number, levels: any, vip = false): number {
   const costs: Record<string, [number,number,number]> = {
     mm:[60,15,1.5], mc:[48,24,1.6], ds:[225,75,1.5], sol:[75,30,1.5],
     sm:[1000,250,1.6], sc:[1000,500,1.6], tk:[1000,1000,1.6],
@@ -591,12 +591,236 @@ function firstSaveIsFresh(data: any): boolean {
 // Investigación del imperio: tiempo fijo en nivel 1 (minutos); cada nivel nuevo tarda 1,5 veces más (decidido).
 const RESEARCH_IDS = ["en","cm","bl","es","cp","ap","lz","io","pl","im","hd","hy","gv"];
 const RESEARCH_BASE_MIN: Record<string, number> = { en:10, cm:10, bl:15, es:10, cp:12, ap:60, lz:15, io:25, pl:60, im:30, hd:45, hy:90, gv:120 };
+// Coste de investigación por nivel (metal, cristal, deuterio, factor). Compartido por validación y cron.
+const RESEARCH_COSTS: Record<string,[number,number,number,number]> = {
+  en:[0,800,400,2], cm:[400,0,600,2], bl:[1000,0,0,2], es:[200,1000,200,2],
+  cp:[0,400,600,2], ap:[4000,8000,4000,1.75], lz:[200,100,0,2], io:[300,400,0,2],
+  pl:[2000,4000,1000,2], im:[800,0,400,2], hd:[1500,800,600,2], hy:[4000,4000,2000,2], gv:[0,20000,10000,2],
+};
 const RESEARCH_TOLERANCE_SECONDS = 60;
-function researchSeconds(id: string, target: number): number {
+export function researchSeconds(id: string, target: number): number {
   return Math.round(RESEARCH_BASE_MIN[id] * 60 * Math.pow(1.5, target - 1));
 }
 function researchQueueKey(id: string, target: number): string {
   return `r:${id}:${target}`;
+}
+
+// ===== Integridad de materia oscura =====
+// Un gasto de materia oscura es el recibo de UNA mejora concreta:
+//   edificio:      "Mejora · <id> nivel <N> · planeta <índice>"
+//   investigación: "Mejora · <id> nivel <N>"
+// Importe: 10 × (N − 5) desde el nivel 6. Un recibo sirve a una sola cola y solo una vez.
+// Reglas de servidor:
+//  1. Un recibo válido es el único que permite encolar, completar o acelerar una mejora de nivel ≥ 6.
+//  2. Solo el servidor reembolsa, y siempre en la misma escritura D1 que deja sin uso el recibo:
+//     al quitar el elemento de la cola sin completarlo, al rechazarse un guardado que lo contenía,
+//     o por petición del propio jugador si el recibo ya no está en su partida guardada.
+//  3. Un recibo reembolsado no vuelve a aceptarse; UNIQUE(refund_of) impide un segundo reembolso.
+//  4. Un elemento de cola cuyo recibo no sea válido nunca se completa: el cron lo retira.
+const DARK_RECEIPT_REASON = /^Mejora · ([a-z]{2,3}) nivel (\d+)(?: · planeta (\d+))?$/;
+const DARK_FREE_LEVELS = 5;
+function darkCostForTarget(target: number): number {
+  return target > DARK_FREE_LEVELS ? 10 * (target - DARK_FREE_LEVELS) : 0;
+}
+function darkReasonFor(id: string, target: number, planet?: number): string {
+  return `Mejora · ${id} nivel ${target}` + (planet === undefined ? "" : ` · planeta ${planet}`);
+}
+type DarkReceipt = { state: "valid" | "refunded" | "missing" | "mismatch"; id?: string | undefined; target?: number | undefined; planet?: number | undefined };
+type DarkRefund = { spendId: number; amount: number; reason: string };
+
+async function darkReceipt(db: DB, userId: string, spendId: number): Promise<DarkReceipt> {
+  if (!Number.isInteger(spendId) || spendId <= 0) return { state: "missing" };
+  const row = await db.prepare(
+    "SELECT m.delta, m.reason, (SELECT r.id FROM dark_moves r WHERE r.refund_of = m.id) AS refund_id FROM dark_moves m WHERE m.id = ? AND m.user_id = ? AND m.delta < 0",
+  ).bind(spendId, userId).first<{ delta: number; reason: string; refund_id: number | null }>();
+  if (!row) return { state: "missing" };
+  const match = DARK_RECEIPT_REASON.exec(String(row.reason));
+  if (!match) return { state: "mismatch" };
+  const id = String(match[1]);
+  const target = Number(match[2]);
+  const planet = match[3] === undefined ? undefined : Number(match[3]);
+  const isBuild = SAVE_BUILD_KEYS.includes(id);
+  const isResearch = RESEARCH_IDS.includes(id);
+  const cost = darkCostForTarget(target);
+  const shapeOk = (isBuild && planet !== undefined && planet < 20) || (isResearch && planet === undefined);
+  if (!shapeOk || cost <= 0 || Math.abs(Number(row.delta) + cost) > 1e-6) return { state: "mismatch", id, target, planet };
+  return { state: row.refund_id != null ? "refunded" : "valid", id, target, planet };
+}
+
+// Gastos de materia oscura que referencian las colas de una partida.
+function queueDarkSpendIds(game: any): number[] {
+  const ids: number[] = [];
+  for (const p of game?.planets || []) {
+    for (const q of [p?.queue, ...(p?.queueExtra || [])]) if (q && Number.isInteger(q.darkSpendId)) ids.push(q.darkSpendId);
+  }
+  for (const q of game?.resQueue || []) if (q && Number.isInteger(q.darkSpendId)) ids.push(q.darkSpendId);
+  return ids;
+}
+function newDarkSpendIds(previous: any, next: any): number[] {
+  const before = new Set(queueDarkSpendIds(previous));
+  return queueDarkSpendIds(next).filter((id) => !before.has(id));
+}
+// ¿La mejora del recibo ya se completó en esa partida?
+function darkConsumed(game: any, r: DarkReceipt): boolean {
+  if (r.planet !== undefined) return (Number(game?.planets?.[r.planet]?.lvl?.[r.id as string]) || 0) >= Number(r.target);
+  return maxResearchLevel(game?.planets || [], r.id as string) >= Number(r.target);
+}
+
+// Sentencias D1 de reembolso. Van en la misma batch que la escritura de partida que las motiva:
+// solo se aplican si la partida sigue en la versión esperada (guard), y el UNIQUE de refund_of
+// hace fallar la batch entera si el recibo ya se reembolsó.
+function darkRefundStatements(db: DB, userId: string, refunds: DarkRefund[], guard: { version: number; data?: string }): BoundStmt[] {
+  const guardSql = guard.data === undefined
+    ? "EXISTS (SELECT 1 FROM saves WHERE user_id = ? AND version = ?)"
+    : "EXISTS (SELECT 1 FROM saves WHERE user_id = ? AND version = ? AND data = ?)";
+  const guardArgs = guard.data === undefined ? [userId, guard.version] : [userId, guard.version, guard.data];
+  const at = now();
+  const stmts: BoundStmt[] = [];
+  for (const r of refunds) {
+    stmts.push(db.prepare(`INSERT INTO dark_moves (user_id, delta, reason, balance_after, created_at, refund_of) SELECT ?, ?, ?, 0, ?, ? WHERE ${guardSql}`)
+      .bind(userId, r.amount, r.reason, at, r.spendId, ...guardArgs));
+    stmts.push(db.prepare(`UPDATE wallets SET dark = ROUND(dark + ?, 6), updated_at = ? WHERE user_id = ? AND ${guardSql}`)
+      .bind(r.amount, at, userId, ...guardArgs));
+    stmts.push(db.prepare("UPDATE dark_moves SET balance_after = (SELECT dark FROM wallets WHERE user_id = ?) WHERE refund_of = ? AND user_id = ?")
+      .bind(userId, r.spendId, userId));
+  }
+  return stmts;
+}
+
+// Reembolsa los gastos indicados si siguen sin uso en la partida guardada.
+// strict = true: devuelve el motivo del primer gasto que no se puede reembolsar (petición del jugador).
+// strict = false: omite los que no proceden (recuperación tras un guardado rechazado).
+async function releaseDarkSpends(db: DB, userId: string, spendIds: number[], strict: boolean): Promise<{ status: number; error?: string; refunded: number; dark: number }> {
+  const balance = async () => (await db.prepare("SELECT dark FROM wallets WHERE user_id = ?").bind(userId).first<{ dark: number }>())?.dark ?? 0;
+  const saved = await db.prepare("SELECT data, version FROM saves WHERE user_id = ?").bind(userId).first<{ data: string; version: number }>();
+  if (!saved) return { status: 409, error: "No hay partida guardada.", refunded: 0, dark: await balance() };
+  let game: any;
+  try { game = JSON.parse(saved.data); } catch { return { status: 409, error: "La partida guardada no es válida.", refunded: 0, dark: await balance() }; }
+  const inQueue = new Set(queueDarkSpendIds(game));
+  const refunds: DarkRefund[] = [];
+  for (const spendId of spendIds) {
+    const r = await darkReceipt(db, userId, spendId);
+    let problem = "";
+    let status = 409;
+    if (r.state === "missing") { problem = "Gasto no encontrado"; status = 404; }
+    else if (r.state === "mismatch") { problem = "Este gasto no admite reembolso"; status = 403; }
+    else if (inQueue.has(spendId)) problem = "La construcción sigue en cola en el servidor. Cancélala desde la partida.";
+    else if (r.state === "refunded") problem = "Este gasto ya fue reembolsado";
+    else if (darkConsumed(game, r)) problem = "La construcción ya se completó; no hay nada que reembolsar.";
+    if (problem) {
+      if (strict) return { status, error: problem, refunded: 0, dark: await balance() };
+      continue;
+    }
+    refunds.push({ spendId, amount: darkCostForTarget(r.target as number), reason: "Reembolso · " + darkReasonFor(r.id as string, r.target as number, r.planet) });
+  }
+  if (!refunds.length) return { status: 200, refunded: 0, dark: await balance() };
+  await ensureWallet(db, userId);
+  let results: Array<{ meta?: { changes?: number } }>;
+  try {
+    results = await db.batch(darkRefundStatements(db, userId, refunds, { version: saved.version }));
+  } catch (error) {
+    console.error("releaseDarkSpends", error);
+    return { status: 409, error: "Conflicto al reembolsar la materia oscura. Inténtalo de nuevo.", refunded: 0, dark: await balance() };
+  }
+  const inserted = results.filter((_, idx) => idx % 3 === 0).reduce((sum, x) => sum + (x.meta?.changes || 0), 0);
+  if (inserted !== refunds.length) {
+    return { status: 409, error: "La partida cambió mientras se reembolsaba. Actualiza e inténtalo de nuevo.", refunded: 0, dark: await balance() };
+  }
+  return { status: 200, refunded: refunds.length, dark: await balance() };
+}
+
+// Tras un guardado rechazado, los recibos nuevos que no llegaron a la partida guardada se devuelven.
+async function releaseRejectedDarkSpends(request: Request, db: DB): Promise<void> {
+  const user = await currentUser(request, db);
+  if (!user) return;
+  const body = await readJson(request);
+  const data = typeof body?.["data"] === "string" ? String(body["data"]) : "";
+  if (!data || data.length > MAX_SAVE_CHARS) return;
+  let parsed: any;
+  try { parsed = JSON.parse(data); } catch { return; }
+  const ids = queueDarkSpendIds(parsed);
+  if (ids.length) await releaseDarkSpends(db, user.id, ids, false);
+}
+
+// Acelerar exige que el elemento activo tenga su recibo válido, antes de cobrar 1 materia oscura.
+async function activeQueueReceiptError(db: DB, userId: string, item: any, target: number, planet: number | null): Promise<string> {
+  const cost = darkCostForTarget(target);
+  const invalid = "La construcción no tiene un gasto de materia oscura válido; no se aceleró.";
+  if (item?.darkSpendId == null) return cost > 0 ? invalid : "";
+  if (cost <= 0) return invalid;
+  const r = await darkReceipt(db, userId, item.darkSpendId);
+  if (r.state !== "valid" || r.id !== item.id || r.target !== target || r.planet !== (planet === null ? undefined : planet)) return invalid;
+  return "";
+}
+
+// El cron nunca completa una mejora sin recibo válido. Retira los elementos inválidos y devuelve
+// sus recursos al planeta (la materia oscura ya se devolvió con su recibo, o nunca se gastó).
+async function purgeInvalidDarkQueue(db: DB, userId: string, data: any, clocks: Map<string, number>, at: number): Promise<boolean> {
+  let changed = false;
+  const credit = (p: any, cost: { metal: number; crystal: number; deut: number }) => {
+    p.res = p.res || { metal: 0, crystal: 0, deut: 0 };
+    p.res.metal = Math.min(capOfSave(Number(p.lvl?.sm) || 0), (Number(p.res.metal) || 0) + cost.metal);
+    p.res.crystal = Math.min(capOfSave(Number(p.lvl?.sc) || 0), (Number(p.res.crystal) || 0) + cost.crystal);
+    p.res.deut = Math.min(capOfSave(Number(p.lvl?.tk) || 0), (Number(p.res.deut) || 0) + cost.deut);
+  };
+  for (let i = 0; i < (data.planets || []).length; i++) {
+    const p = data.planets[i];
+    const items: any[] = [p.queue, ...(p.queueExtra || [])].filter(Boolean);
+    if (!items.length) continue;
+    const levels: Record<string, number> = { ...(p.lvl || {}) };
+    const kept: any[] = [];
+    let dropped = false;
+    for (const q of items) {
+      const target = (levels[q.id] || 0) + 1;
+      const cost = darkCostForTarget(target);
+      let ok: boolean;
+      if (q.darkSpendId == null) ok = cost === 0 && SAVE_BUILD_KEYS.includes(q.id);
+      else {
+        const r = await darkReceipt(db, userId, q.darkSpendId);
+        ok = cost > 0 && r.state === "valid" && r.id === q.id && r.target === target && r.planet === i;
+      }
+      if (ok) { kept.push(q); levels[q.id] = target; continue; }
+      dropped = true;
+      if (SAVE_BUILD_KEYS.includes(q.id)) credit(p, saveBuildingCost(q.id, target));
+    }
+    if (!dropped) continue;
+    const oldHead = p.queue;
+    p.queue = kept[0] || null;
+    if (kept.length > 1) p.queueExtra = kept.slice(1); else delete p.queueExtra;
+    if (p.queue !== oldHead) {
+      if (p.queue) clocks.set("b:" + i, at); else clocks.delete("b:" + i);
+    }
+    changed = true;
+  }
+  const rq: any[] = Array.isArray(data.resQueue) ? data.resQueue : [];
+  const keptR: any[] = [];
+  let researchDropped = false;
+  for (const q of rq) {
+    if (!q) continue;
+    const target = Number(q.target);
+    const cost = darkCostForTarget(target);
+    let ok: boolean;
+    if (q.darkSpendId == null) ok = cost === 0 && RESEARCH_IDS.includes(q.id);
+    else {
+      const r = await darkReceipt(db, userId, q.darkSpendId);
+      ok = cost > 0 && r.state === "valid" && r.id === q.id && r.target === target && r.planet === undefined;
+    }
+    if (ok) { keptR.push(q); continue; }
+    researchDropped = true;
+    clocks.delete(researchQueueKey(q.id, target));
+    const c = RESEARCH_COSTS[q.id];
+    const planet = data.planets?.[Math.max(0, Math.min((data.planets?.length || 1) - 1, Number(data.active) || 0))];
+    if (c && planet) {
+      const f = Math.pow(c[3], target - 1);
+      credit(planet, { metal: Math.floor(c[0] * f), crystal: Math.floor(c[1] * f), deut: Math.floor(c[2] * f) });
+    }
+  }
+  if (researchDropped) {
+    if (keptR[0] && keptR[0] !== rq[0]) clocks.set(researchQueueKey(keptR[0].id, Number(keptR[0].target)), at);
+    data.resQueue = keptR;
+    changed = true;
+  }
+  return changed;
 }
 function validateGrowth(previous: any, next: any, elapsed: number): string {
   const oldPlanets = previous.planets || [];
@@ -624,11 +848,7 @@ function validateGrowth(previous: any, next: any, elapsed: number): string {
       }
     }
   }
-  const researchCosts: Record<string,[number,number,number,number]> = {
-    en:[0,800,400,2], cm:[400,0,600,2], bl:[1000,0,0,2], es:[200,1000,200,2],
-    cp:[0,400,600,2], ap:[4000,8000,4000,1.75], lz:[200,100,0,2], io:[300,400,0,2],
-    pl:[2000,4000,1000,2], im:[800,0,400,2], hd:[1500,800,600,2], hy:[4000,4000,2000,2], gv:[0,20000,10000,2],
-  };
+  const researchCosts = RESEARCH_COSTS;
   const shipCosts: Record<string,[number,number,number]> = {
     nc:[10000,10000,0], ng:[30000,30000,0], cz:[15000,5000,0], ch:[30000,20000,0], cr:[100000,35000,10000],
     bt:[225000,75000,0], ac:[150000,200000,75000], bm:[250000,125000,75000], de:[300000,250000,75000], dr:[25000000,20000000,5000000],
@@ -799,21 +1019,9 @@ async function validateResearch(db: DB, userId: string, previous: any, next: any
       return "Investigación en cola no válida.";
     }
   }
+  // La materia oscura de las investigaciones se valida en validateDarkProgression.
   for (const item of nextQ) {
     if (prevQ.some((x: any) => x && x.id === item.id && x.target === item.target)) continue;
-    const darkCost = item.target >= 6 ? 10 * (item.target - 5) : 0;
-    if (darkCost > 0) {
-      if (!Number.isInteger(item.darkSpendId) || item.darkSpendId <= 0) return "La investigación requiere un gasto válido de materia oscura.";
-      const spend = await db.prepare("SELECT delta, reason FROM dark_moves WHERE id = ? AND user_id = ? AND delta < 0")
-        .bind(item.darkSpendId, userId).first<{delta:number;reason:string}>();
-      if (!spend || spend.reason !== `Mejora · ${item.id} nivel ${item.target}` || Math.abs(spend.delta + darkCost) > 0.000001) {
-        return "No se pudo verificar el gasto obligatorio de materia oscura de la investigación.";
-      }
-      const refunded = await db.prepare("SELECT id FROM dark_moves WHERE refund_of = ?").bind(item.darkSpendId).first();
-      if (refunded) return "El gasto de materia oscura de esta investigación ya fue reembolsado.";
-    } else if (item.darkSpendId != null) {
-      return "La investigación no debe incluir un gasto de materia oscura para este nivel.";
-    }
     const base = maxResearchLevel(previous.planets || [], item.id);
     const queuedBefore = nextQ.filter((x: any) => x && x.id === item.id && x.target < item.target).length;
     if (item.target !== base + queuedBefore + 1) return "Orden de la cola de investigación no válido.";
@@ -832,15 +1040,9 @@ async function validateResearch(db: DB, userId: string, previous: any, next: any
       }
     }
   }
-  for (const item of prevQ) {
-    if (!item || nextQ.some((x: any) => x && x.id === item.id && x.target === item.target)) continue;
-    if (maxResearchLevel(next.planets || [], item.id) < item.target && item.darkSpendId) {
-      const refunded = await db.prepare("SELECT id FROM dark_moves WHERE refund_of = ?").bind(item.darkSpendId).first();
-      if (!refunded) return "La investigación se quitó de la cola sin reembolsar la materia oscura.";
-    }
-  }
   return "";
 }
+
 // Guarda el reloj de cada investigación nueva (empieza cuando termina la anterior) y borra los que ya no están.
 async function syncResearchQueue(db: DB, userId: string, previous: any, next: any, currentTime: number): Promise<void> {
   const prevQ: any[] = Array.isArray(previous.resQueue) ? previous.resQueue : [];
@@ -931,42 +1133,98 @@ async function syncQueueChecks(db: DB, userId: string, previous: any, next: any,
 function maxResearchLevel(planets: any[], id: string): number {
   return planets.reduce((m: number, x: any) => Math.max(m, (x && x.lvl && x.lvl[id]) || 0), 0);
 }
-async function validateDarkProgression(db: DB, userId: string, previous: any, next: any): Promise<string> {
+// Reglas de materia oscura de las colas de construcción e investigación, en un único punto.
+// Devuelve el error (vacío si la escritura es válida) y los gastos que el servidor reembolsa
+// en esa misma escritura: elementos que salen de la cola sin completarse con recibo válido.
+async function validateDarkProgression(db: DB, userId: string, previous: any, next: any): Promise<{ error: string; refunds: DarkRefund[] }> {
+  const refunds: DarkRefund[] = [];
+  const claimed = new Set<number>();
+  const fail = (error: string) => ({ error, refunds: [] as DarkRefund[] });
   for (let i = 0; i < next.planets.length; i++) {
     const p = next.planets[i], old = previous.planets[i];
     if (!old) continue;
-    for (const k of SAVE_LEVEL_KEYS) if (p.lvl[k] < (old.lvl[k] || 0)) return "Los niveles no pueden disminuir.";
+    for (const k of SAVE_LEVEL_KEYS) if (p.lvl[k] < (old.lvl[k] || 0)) return fail("Los niveles no pueden disminuir.");
     const dmShipIds = ["bt","ac","bm","de","dr","gc","cpl","cg"];
     for (const id of dmShipIds) {
       if ((p.fleet[id] || 0) <= (old.fleet[id] || 0)) continue;
       const unlocked = await db.prepare("SELECT ship_id FROM dm_ship_unlocks WHERE user_id = ? AND ship_id = ?")
         .bind(userId, id).first();
-      if (!unlocked) return "Nave especial sin desbloqueo autoritativo.";
+      if (!unlocked) return fail("Nave especial sin desbloqueo autoritativo.");
     }
-    const oldQueue = [old.queue, ...(old.queueExtra || [])].filter(Boolean);
-    const newQueue = [p.queue, ...(p.queueExtra || [])].filter(Boolean);
-    for (const q of newQueue) {
-      const target = (p.lvl[q.id] || 0) + 1;
-      if (target >= 6 && 10 * (target - 5) > 0 && !(await findSpend(q.darkSpendId, q.id, target))) {
-        return "Cola de construcción sin gasto autoritativo de materia oscura.";
+    const oldItems = [old.queue, ...(old.queueExtra || [])].filter(Boolean);
+    const newItems = [p.queue, ...(p.queueExtra || [])].filter(Boolean);
+    const oldSpends = new Set(queueDarkSpendIds({ planets: [old] }));
+    const newSpends = new Set(queueDarkSpendIds({ planets: [p] }));
+    // Elementos nuevos: el nivel de destino sale de la cola en orden, como en validateBuildQueue.
+    const levels: Record<string, number> = { ...(p.lvl || {}) };
+    for (const q of newItems) {
+      const target = (levels[q.id] || 0) + 1;
+      levels[q.id] = target;
+      if (q.darkSpendId != null && oldSpends.has(q.darkSpendId)) continue;
+      const cost = darkCostForTarget(target);
+      if (q.darkSpendId == null) {
+        if (cost > 0) return fail("Cola de construcción sin gasto autoritativo de materia oscura.");
+        continue;
       }
+      if (cost <= 0) return fail("La construcción no debe incluir un gasto de materia oscura para este nivel.");
+      const r = await darkReceipt(db, userId, q.darkSpendId);
+      if (r.state === "refunded") return fail("El gasto de materia oscura de esta construcción ya fue reembolsado.");
+      if (r.state !== "valid" || r.id !== q.id || r.target !== target || r.planet !== i) {
+        return fail("No se pudo verificar el gasto de materia oscura de la construcción.");
+      }
+      if (claimed.has(q.darkSpendId)) return fail("Un mismo gasto de materia oscura no puede usarse dos veces.");
+      claimed.add(q.darkSpendId);
     }
-    for (const q of oldQueue) {
-      const target = (old.lvl[q.id] || 0) + 1;
-      if (target < 6) continue;
-      const completed = (p.lvl[q.id] || 0) >= target;
-      const stillQueued = newQueue.some((n: any) => n.darkSpendId === q.darkSpendId);
-      if (completed && !(await findSpend(q.darkSpendId, q.id, target))) {
-        return "Construcción completada sin gasto autoritativo de materia oscura.";
+    // Elementos que salen de la cola: completados (recibo consumido) o retirados (se reembolsan).
+    for (const q of oldItems) {
+      if (q.darkSpendId == null || newSpends.has(q.darkSpendId)) continue;
+      const r = await darkReceipt(db, userId, q.darkSpendId);
+      if (r.state === "missing" || r.state === "mismatch" || r.planet !== i) {
+        return fail("Gasto de materia oscura no válido en una cola eliminada.");
       }
-      if (!completed && !stillQueued && q.darkSpendId) {
-        const refunded = await db.prepare("SELECT id FROM dark_moves WHERE refund_of = ?").bind(q.darkSpendId).first();
-        if (!refunded) return "La cola de construcción desapareció sin reembolso válido.";
+      if (darkConsumed(next, r)) {
+        if (r.state !== "valid") return fail("Construcción completada tras reembolsar su materia oscura.");
+        continue;
+      }
+      if (r.state === "valid") {
+        refunds.push({ spendId: q.darkSpendId, amount: darkCostForTarget(r.target as number), reason: "Reembolso · " + darkReasonFor(r.id as string, r.target as number, r.planet) });
       }
     }
   }
-  return "";
+  // Investigaciones (imperiales, sin planeta en el recibo).
+  const prevQ: any[] = Array.isArray(previous.resQueue) ? previous.resQueue : [];
+  const nextQ: any[] = Array.isArray(next.resQueue) ? next.resQueue : [];
+  for (const q of nextQ) {
+    if (!q || prevQ.some((x: any) => x && x.id === q.id && x.target === q.target)) continue;
+    const cost = darkCostForTarget(Number(q.target));
+    if (cost <= 0) {
+      if (q.darkSpendId != null) return fail("La investigación no debe incluir un gasto de materia oscura para este nivel.");
+      continue;
+    }
+    if (!Number.isInteger(q.darkSpendId) || q.darkSpendId <= 0) return fail("La investigación requiere un gasto válido de materia oscura.");
+    const r = await darkReceipt(db, userId, q.darkSpendId);
+    if (r.state === "refunded") return fail("El gasto de materia oscura de esta investigación ya fue reembolsado.");
+    if (r.state !== "valid" || r.id !== q.id || r.target !== Number(q.target)) {
+      return fail("No se pudo verificar el gasto obligatorio de materia oscura de la investigación.");
+    }
+    if (claimed.has(q.darkSpendId)) return fail("Un mismo gasto de materia oscura no puede usarse dos veces.");
+    claimed.add(q.darkSpendId);
+  }
+  for (const q of prevQ) {
+    if (!q || q.darkSpendId == null || nextQ.some((x: any) => x && x.id === q.id && x.target === q.target)) continue;
+    const r = await darkReceipt(db, userId, q.darkSpendId);
+    if (r.state === "missing" || r.state === "mismatch") return fail("Gasto de materia oscura no válido en una investigación eliminada.");
+    if (darkConsumed(next, r)) {
+      if (r.state !== "valid") return fail("Investigación completada tras reembolsar su materia oscura.");
+      continue;
+    }
+    if (r.state === "valid") {
+      refunds.push({ spendId: q.darkSpendId, amount: darkCostForTarget(r.target as number), reason: "Reembolso · " + darkReasonFor(r.id as string, r.target as number) });
+    }
+  }
+  return { error: "", refunds };
 }
+
 const saveGet: Route = async (request, db) => {
   const sessionUser = await currentUser(request, db);
   if (sessionUser) {
@@ -1036,7 +1294,7 @@ function validateServerOwnedActions(previous:any,next:any):string|null{
  return null;
 }
 
-const savePut: Route = async (request, db) => {
+const savePutCore: Route = async (request, db) => {
   const user = await currentUser(request, db);
   if (!user) return json({ error: "No autorizado" }, 401);
   await processUserTimedState(db, user.id, now(), false);
@@ -1089,8 +1347,9 @@ const savePut: Route = async (request, db) => {
     JSON.stringify(previous.galaxy?.looted||{})!==JSON.stringify(parsed.galaxy?.looted||{})||
     JSON.stringify(previous.debris||{})!==JSON.stringify(parsed.debris||{});
   if(serverProgressChanged)return rejectSave(db,user.id,"El resultado de combates, puntos y escombros solo puede actualizarlo el servidor.");
-  const darkError = await validateDarkProgression(db, user.id, previous, parsed);
-  if (darkError) return rejectSave(db, user.id, darkError);
+  const dark = await validateDarkProgression(db, user.id, previous, parsed);
+  if (dark.error) return rejectSave(db, user.id, dark.error);
+  const darkRefunds = dark.refunds;
   const currentTime = now();
   const serverClock = await db.prepare("SELECT started_at FROM save_queue_checks WHERE user_id=? AND queue_key='clock'").bind(user.id).first<{started_at:number}>();
   const clockBase = Number(serverClock?.started_at || current.updated_at || currentTime);
@@ -1112,11 +1371,16 @@ const savePut: Route = async (request, db) => {
   const vipUntilMs = await vipUntilFor(db,user.id);
   await normalizeTimedQueueDisplay(db,user.id,parsed,currentTime,undefined,vipUntilMs);
   const cleanAfterClip = JSON.stringify(parsed);
+  // Recibos nuevos en colas: si alguno se reembolsó entretanto, la escritura entera no se aplica.
+  const claimed = newDarkSpendIds(previous, parsed);
+  const claimGuard = claimed.map(() => " AND NOT EXISTS (SELECT 1 FROM dark_moves WHERE refund_of = ?)").join("");
+  if (darkRefunds.length) await ensureWallet(db, user.id);
   const statements: BoundStmt[] = [
-    db.prepare("UPDATE saves SET data = ?, version = version + 1, updated_at = ? WHERE user_id = ? AND version = ?")
-      .bind(cleanAfterClip, currentTime, user.id, version),
+    db.prepare("UPDATE saves SET data = ?, version = version + 1, updated_at = ? WHERE user_id = ? AND version = ?" + claimGuard)
+      .bind(cleanAfterClip, currentTime, user.id, version, ...claimed),
     db.prepare("INSERT INTO save_queue_checks(user_id,queue_key,started_at) SELECT ?,'clock',? WHERE EXISTS (SELECT 1 FROM saves WHERE user_id=? AND version=? AND data=?) ON CONFLICT(user_id,queue_key) DO UPDATE SET started_at=excluded.started_at")
       .bind(user.id,currentTime,user.id,version+1,cleanAfterClip),
+    ...darkRefundStatements(db, user.id, darkRefunds, { version: version + 1, data: cleanAfterClip }),
   ];
   for (const p of parsed.planets) {
     const planetId = saveCheckPlanetId(p);
@@ -1133,7 +1397,8 @@ const savePut: Route = async (request, db) => {
       .bind(user.id, planetId, p.res.metal, p.res.crystal, p.res.deut, JSON.stringify(historical),
         currentTime, user.id, version + 1));
   }
-  const batch = await db.batch(statements);
+  let batch: Array<{ meta?: { changes?: number } }> = [];
+  try { batch = await db.batch(statements); } catch (error) { console.error("save batch", error); }
   if (!batch[0]?.meta?.changes) {
     const latest = await db.prepare("SELECT data, version FROM saves WHERE user_id = ?").bind(user.id)
       .first<{ data: string; version: number }>();
@@ -1142,6 +1407,17 @@ const savePut: Route = async (request, db) => {
   await syncResearchQueue(db, user.id, previous, parsed, currentTime);
   await syncQueueChecks(db, user.id, previous, parsed, currentTime);
   return json({ ok: true, version: version + 1, clipped, resources: parsed.planets.map((p: any) => ({metal:p.res.metal, crystal:p.res.crystal, deut:p.res.deut})) });
+};
+
+// Si el guardado se rechaza, los recibos de materia oscura que traía y que no están en la partida
+// guardada se devuelven aquí mismo: el servidor resuelve el fallo, no el cliente.
+const savePut: Route = async (request, db, env) => {
+  const copy = request.clone();
+  const response = await savePutCore(request, db, env);
+  if (!response.ok) {
+    try { await releaseRejectedDarkSpends(copy, db); } catch (error) { console.error("releaseRejectedDarkSpends", error); }
+  }
+  return response;
 };
 
 // Saldo de TOKEN de cada cuenta (etapa B1). Solo el servidor lo cambia.
@@ -1213,6 +1489,17 @@ const walletDarkSpend: Route = async (request, db) => {
   const amount = Math.round(Number(body?.amount) * 1000000) / 1000000;
   const reason = String(body?.reason ?? "").slice(0, MAX_REASON);
   if (!Number.isFinite(amount) || amount <= 0 || amount > 1e12 || !reason) return json({ error: "Cantidad o motivo no válido" }, 400);
+  const receipt = DARK_RECEIPT_REASON.exec(reason);
+  if (!receipt) return json({ error: "Motivo de materia oscura no válido" }, 400);
+  const receiptId = String(receipt[1]), receiptTarget = Number(receipt[2]);
+  const receiptPlanet = receipt[3] === undefined ? undefined : Number(receipt[3]);
+  const isBuild = SAVE_BUILD_KEYS.includes(receiptId), isResearch = RESEARCH_IDS.includes(receiptId);
+  if (!(isBuild || isResearch) || Math.abs(darkCostForTarget(receiptTarget) - amount) > 1e-6) {
+    return json({ error: "El gasto de materia oscura no coincide con el coste del servidor" }, 400);
+  }
+  if (isBuild !== (receiptPlanet !== undefined) || (receiptPlanet !== undefined && receiptPlanet >= 20)) {
+    return json({ error: "Planeta de la mejora no válido" }, 400);
+  }
   await ensureWallet(db, user.id);
   const upd = await db.prepare("UPDATE wallets SET dark = ROUND(dark - ?, 6), updated_at = ? WHERE user_id = ? AND dark >= ?")
     .bind(amount, now(), user.id, amount).run();
@@ -1235,37 +1522,19 @@ const walletDarkBuy: Route = async (request, db) => {
   const dark = await creditDark(db, user.id, boxes[usd]);
   return json({ ok: true, token, dark });
 };
+// Devolución explícita de un recibo: solo si la construcción no está en la partida guardada
+// y todavía no se completó. Cancelar una cola se hace guardando la partida sin ese elemento.
 const walletDarkRefund: Route = async (request, db) => {
   const user = await currentUser(request, db);
   if (!user) return json({ error: "No autorizado" }, 401);
   const body = await readJson(request);
   const spendId = Number(body?.spendId);
   if (!Number.isInteger(spendId) || spendId <= 0) return json({ error: "Reembolso no válido" }, 400);
-  const spend = await db.prepare("SELECT delta, reason FROM dark_moves WHERE id = ? AND user_id = ? AND delta < 0")
-    .bind(spendId, user.id).first<{delta:number; reason:string}>();
-  if (!spend) return json({ error: "Gasto no encontrado" }, 404);
-  const match = /^Mejora · ([a-z]+) nivel (\d+)$/.exec(spend.reason);
-  if (!match) return json({ error: "Este gasto no admite reembolso" }, 403);
-  const saved = await db.prepare("SELECT data FROM saves WHERE user_id = ?").bind(user.id).first<{data:string}>();
-  let queued = false;
-  try {
-    const game = saved ? JSON.parse(saved.data) : null;
-    queued = !!game?.planets?.some((p: any) => p.queue?.darkSpendId === spendId && p.queue.id === match[1]
-      && (p.lvl?.[match[1]] || 0) + 1 === Number(match[2]));
-    queued = queued || !!game?.resQueue?.some((q: any) => q.darkSpendId === spendId && q.id === match[1] && Number(q.target) === Number(match[2]));
-  } catch { queued = false; }
-  if (!queued) return json({ error: "La construcción ya no está pendiente en el servidor" }, 409);
-  const amount = -spend.delta;
-  await ensureWallet(db, user.id);
-  const refundMove = await db.prepare("INSERT OR IGNORE INTO dark_moves (user_id, delta, reason, balance_after, created_at, refund_of) VALUES (?, ?, ?, 0, ?, ?) RETURNING id")
-    .bind(user.id, amount, "Reembolso · " + spend.reason, now(), spendId).first<{id:number}>();
-  if (!refundMove) return json({ error: "Este gasto ya fue reembolsado" }, 409);
-  await db.prepare("UPDATE wallets SET dark = ROUND(dark + ?, 6), updated_at = ? WHERE user_id = ?")
-    .bind(amount, now(), user.id).run();
-  const row = await db.prepare("SELECT dark FROM wallets WHERE user_id = ?").bind(user.id).first<{dark:number}>();
-  await db.prepare("UPDATE dark_moves SET balance_after = ? WHERE id = ?").bind(row?.dark ?? 0, refundMove.id).run();
-  return json({ ok: true, dark: row?.dark ?? 0 });
+  const result = await releaseDarkSpends(db, user.id, [spendId], true);
+  if (result.status !== 200) return json({ error: result.error, dark: result.dark }, result.status);
+  return json({ ok: true, dark: result.dark, refunded: result.refunded });
 };
+
 const walletDarkUnlock: Route = async (request, db) => {
   const user = await currentUser(request, db);
   if (!user) return json({ error: "No autorizado" }, 401);
@@ -1899,6 +2168,7 @@ const researchAccelerate: Route = async (request, db) => {
   const current=now();await processUserTimedState(db,user.id,current,true);
   const saved=await readPrizeSave(db,user.id);if(!saved)return json({error:"No se encontró la partida."},404);
   const q=saved.data.resQueue?.[0];if(!q||q.id!==id||Number(q.target)!==target)return json({error:"Solo puedes acelerar la investigación activa."},409);
+  const researchReceiptError=await activeQueueReceiptError(db,user.id,q,target,null);if(researchReceiptError)return json({error:researchReceiptError},409);
   const key=researchQueueKey(id,target);
   const clock=await db.prepare("SELECT started_at FROM save_queue_checks WHERE user_id=? AND queue_key=?").bind(user.id,key).first<{started_at:number}>();
   if(!clock)return json({error:"No se encontró el reloj de investigación."},409);
@@ -1922,6 +2192,7 @@ const buildAccelerate: Route = async (request, db) => {
   const current=now();await processUserTimedState(db,user.id,current,true);
   const saved=await readPrizeSave(db,user.id);if(!saved)return json({error:"No se encontró la partida."},404);
   const planet=saved.data.planets?.[planetIndex];if(!planet?.queue||planet.queue.id!==id)return json({error:"Solo puedes acelerar la construcción activa."},409);
+  const buildReceiptError=await activeQueueReceiptError(db,user.id,planet.queue,(Number(planet.lvl?.[id])||0)+1,planetIndex);if(buildReceiptError)return json({error:buildReceiptError},409);
   await ensureWallet(db,user.id);
   const spend=await db.prepare("UPDATE wallets SET dark=ROUND(dark-1,6),updated_at=? WHERE user_id=? AND dark>=1").bind(current,user.id).run();
   if(!spend.meta?.changes){const bal=await db.prepare("SELECT dark FROM wallets WHERE user_id=?").bind(user.id).first<{dark:number}>();return json({error:"Necesitas 1 materia oscura para acelerar.",dark:bal?.dark??0},409);}
@@ -2513,6 +2784,7 @@ async function processUserTimedState(db:DB,userId:string,at:number,force:boolean
  await ensureTimedQueueClocks(db,userId,data,at,row.updated_at);
   const clockRow=cr||await db.prepare("SELECT started_at FROM save_queue_checks WHERE user_id=? AND queue_key='clock'").bind(userId).first<{started_at:number}>();
   const last=Number(clockRow?.started_at||row.updated_at||at),elapsed=Math.max(0,Math.min(2592000,at-last)),fromSec=at-elapsed,clocks=await timedClocks(db,userId),vipUntilMs=await vipUntilFor(db,userId);
+ const purged=await purgeInvalidDarkQueue(db,userId,data,clocks,at);
  await normalizeTimedQueueDisplay(db,userId,data,at,clocks,vipUntilMs);
  const exp=await db.prepare("SELECT 1 AS ok FROM expeditions WHERE user_id=? AND rolled_at IS NULL AND ends_at<=? LIMIT 1").bind(userId,at).first();
  const moveDue=(data.moves||[]).some((m:any)=>Number(m?.endAt||0)<=at*1000);
@@ -2522,8 +2794,8 @@ async function processUserTimedState(db:DB,userId:string,at:number,force:boolean
   if(p.shipQueue?.length&&ship!=null&&ship+Math.max(1,Math.ceil(Number(p.shipQueue[0].total)||1))<=at)dueQueue=true;
  }
  const firstResearch=data.resQueue?.[0];if(firstResearch){const start=clocks.get(researchQueueKey(firstResearch.id,firstResearch.target));if(start!=null&&start+researchSeconds(firstResearch.id,firstResearch.target)<=at)dueQueue=true;}
- if(!force&&!dueQueue&&!exp&&!moveDue)return false;
- if(force&&elapsed===0&&!dueQueue&&!exp&&!moveDue)return false;
+ if(!force&&!dueQueue&&!exp&&!moveDue&&!purged)return false;
+ if(force&&elapsed===0&&!dueQueue&&!exp&&!moveDue&&!purged)return false;
  advanceTimedQueuesChronologically(data,clocks,fromSec,at,vipUntilMs);
  await normalizeTimedQueueDisplay(db,userId,data,at,clocks,vipUntilMs);
  const dataText=JSON.stringify(data),nextVersion=row.version+1;

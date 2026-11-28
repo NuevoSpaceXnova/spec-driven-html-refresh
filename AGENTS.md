@@ -95,8 +95,8 @@ No te detengas a preguntar por detalles que el código ya responde.
 
 # Datos del proyecto (no los redescubras)
 
-- Despliegue: GitHub `main` → `bun run build` → `npx wrangler deploy`. Se publica `.output/public`.
-- No existe `wrangler.jsonc` en el repo: lo genera Nitro en `.output/server/wrangler.json`.
+- Despliegue: GitHub `main` → `npm run build` (Vite + Nitro + fix del nombre del Worker) → `npx wrangler deploy`. Se publica `.output/public`.
+- `wrangler.jsonc` existe en la raíz (D1 `DB`, cron, `name`). Nitro genera `.output/server/wrangler.json` en cada build, y `scripts/fix-worker-name.mjs` (paso final de `npm run build`) fuerza el nombre `spec-driven-html-refresh`. Así `wrangler deploy` nunca crea ni actualiza otro Worker, como `nuevospacexnova-spec-driven-html-refresh`.
 - Base de datos: D1 `xnova-evolution`, binding `DB`. Tablas: `users`, `wallets`,
   `wallet_moves`, `saves`, `sessions`, `assistant_permissions`, `vip`, `reserves`.
 - API: `src/api/handle.ts`, rutas `/api/*` desde `src/server.ts`.
@@ -122,6 +122,18 @@ No te detengas a preguntar por detalles que el código ya responde.
 - El saldo de TOKEN es por cuenta, no por planeta. Toda cuenta nueva empieza en 0.
 - Metal, cristal y deuterio son saldos locales por planeta; cada almacén limita solo su propio planeta. La producción de cada mina se acredita al planeta donde está construida. TOKEN sigue siendo saldo de cuenta.
 - Las investigaciones son del imperio: se sincronizan entre planetas y colonias, pero las lunas no tienen niveles de investigación.
+
+# Integridad de materia oscura y colas (obligatorio)
+
+- Cada gasto de materia oscura en una mejora de edificio o investigación se registra como recibo en `dark_moves`. Razón de edificio: `Mejora · <id> nivel <N> · planeta <índice>`. Razón de investigación: `Mejora · <id> nivel <N>` (sin planeta).
+- El importe debe ser exactamente `10 × (nivel − 5)` desde el nivel 6; niveles 1 a 5 son gratis. El servidor valida el recibo contra id, nivel, planeta e importe.
+- Un recibo se reembolsa una sola vez: `dark_moves.refund_of` es UNIQUE. Los reembolsos los decide solo el servidor, de forma atómica con el guardado (versión y datos protegidos en el mismo batch D1).
+- `/api/wallet/dark/refund` solo reembolsa un recibo que ya no está en cola ni fue consumido. Nunca reembolsa una construcción en cola ni una ya completada.
+- El cron elimina de la cola, antes de avanzar, cualquier elemento sin recibo válido (`purgeInvalidDarkQueue`). Nunca completa un elemento sin recibo.
+- Acelerar cuesta exactamente 1 materia oscura y exige un recibo válido de un elemento en cola.
+- Nunca devolver materia oscura automáticamente sin demostrar que corresponde.
+- Una migración SQL no se ejecuta en producción sin autorización explícita; se entrega el SQL exacto con su finalidad.
+- Toda implementación de esta sección incluye pruebas (`src/test/dark-integrity.test.ts`), `tsc` sin errores nuevos, build, publicación en Cloudflare y verificación en producción.
 
 # Problemas de seguridad conocidos (no los "descubras" de nuevo)
 
@@ -156,7 +168,7 @@ Si no tienes acceso a Cloudflare o no puedes confirmar el despliegue y la versi�
 
 ## Fuente de verdad para publicación: conexión directa de Cloudflare
 
-La verificación de publicación se realiza **directamente mediante la conexión de Cloudflare disponible en ChatGPT**. Esta conexión es la fuente de verdad para determinar qué versión está activa en producción.
+La verificación de publicación se realiza **directamente mediante la conexión de Cloudflare configurada para el proyecto**. Esta conexión es la fuente de verdad para determinar qué versión está activa en producción.
 
 - No considerar suficiente que el cambio esté guardado, commiteado o enviado a GitHub, ni que GitHub muestre checks verdes o una integración automática.
 - Después de cada implementación, consultar Cloudflare directamente y verificar el Worker correcto, su última versión/despliegue, el estado exitoso y que el 100 % del tráfico esté asignado a la versión esperada cuando corresponda.

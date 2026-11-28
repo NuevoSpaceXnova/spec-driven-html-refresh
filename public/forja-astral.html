@@ -3114,13 +3114,13 @@ async function queueResearch(id){
 
 async function cancelResearch(id, target){
   const i = state.resQueue.findIndex(q => q.id === id && Number(q.target) === target); if (i < 0) return;
-  const q = state.resQueue[i]; if (q.darkSpendId && !(await walletDarkRefund(q.darkSpendId))) return;
+  const q = state.resQueue[i];
   const pi = Number.isInteger(q.planetIndex) ? q.planetIndex : state.active, old = state.active;
   state.active = Math.max(0, Math.min(state.planets.length-1, pi)); bindActive();
   const c = costOf(id,target); RES.forEach(k => state.res[k] = Math.min(resourceCapacity(k), state.res[k] + c[k]));
   state.spent = Math.max(0,state.spent-c.metal-c.crystal-c.deut); state.resQueue.splice(i,1);
   let cursor = Math.floor(Date.now()/1000); state.resQueue.forEach(x => { x.start=cursor; x.end=cursor+researchSecondsOf(x.id,x.target); cursor=x.end; });
-  state.active=old; bindActive(); saveGame(); if (!(await pushCloud())) { await pullCloud(); setStatus('El servidor no confirmó la cancelación. Se restauró el estado guardado.', true); return; } setStatus('Investigación cancelada y sincronizada. Recursos reembolsados.'); refresh();
+  state.active=old; bindActive(); saveGame(); if (!(await pushCloud())) { await pullCloud(); setStatus('El servidor no confirmó la cancelación. Se restauró el estado guardado.', true); return; } await walletPull(); setStatus('Investigación cancelada y sincronizada. Recursos reembolsados.'); refresh();
 }
 async function accelerateResearch(id,target){
   const q=state.resQueue[0]; if(!q || q.id!==id || Number(q.target)!==target || state.accelerating) return;
@@ -3144,7 +3144,7 @@ async function upgrade(id){
   if (it.view !== 'research' && queueFull(activePlanet())) return setStatus(isVip() ? 'La cola está llena: 4 de 4.' : 'Ya hay una construcción en curso en este planeta.', true);
   if (it.view !== 'research' && queueIds(activePlanet()).includes(id)) return setStatus('Ese edificio ya está en la cola.', true);
   if (darkCost){
-    const spend = await walletDarkSpend(darkCost, 'Mejora · ' + id + ' nivel ' + N);
+    const spend = await walletDarkSpend(darkCost, 'Mejora · ' + id + ' nivel ' + N + ' · planeta ' + state.active);
     if (!spend) return;
     darkSpendId = spend.spendId;
   }
@@ -3186,7 +3186,6 @@ async function cancelBuildItem(index){
   if (index === 0) return cancelBuild();
   const q = P.queueExtra[index-1];
   if (!q) return;
-  if (q.darkSpendId && !(await walletDarkRefund(q.darkSpendId))) return;
   const c = costOf(q.id,(P.lvl[q.id]||0)+1);
   RES.forEach(r => { state.res[r] = Math.min(resourceCapacity(r),state.res[r]+c[r]); });
   state.spent = Math.max(0,state.spent-c.metal-c.crystal-c.deut);
@@ -3194,13 +3193,13 @@ async function cancelBuildItem(index){
   reflowQueue(P);
   saveGame();
   if (!(await pushCloud())) { await pullCloud(); setStatus('El servidor no confirmó la cancelación. Se restauró el estado guardado.',true); return; }
+  await walletPull();
   setStatus('Orden de construcción cancelada y sincronizada. Recursos reembolsados.');
   refresh();
 }
 async function cancelBuild(){
   const P = activePlanet();
   if (!P.queue) return;
-  if (P.queue.darkSpendId && !(await walletDarkRefund(P.queue.darkSpendId))) return;
   const c = costOf(P.queue.id, P.lvl[P.queue.id] + 1);
   RES.forEach(r => { state.res[r] = Math.min(resourceCapacity(r), state.res[r] + c[r]); });
   state.spent -= c.metal + c.crystal + c.deut;
@@ -3212,6 +3211,7 @@ async function cancelBuild(){
   }
   saveGame();
   if (!(await pushCloud())) { await pullCloud(); setStatus('El servidor no confirmó la cancelación. Se restauró el estado guardado.', true); return; }
+  await walletPull();
   setStatus('Construcción cancelada y sincronizada. Recursos reembolsados.');
   refresh();
 }

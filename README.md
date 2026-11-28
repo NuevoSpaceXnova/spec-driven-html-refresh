@@ -25,14 +25,14 @@ Local:
 
 Producción (automático desde GitHub, rama `main`):
 
-- Build: `bun run build` (Vite + Nitro)
+- Build: `npm run build` (Vite + Nitro + fix del nombre del Worker)
 - Deploy: `npx wrangler deploy`
 - Carpeta publicada: `.output/public` (Nitro copia ahí el contenido de `public/`)
 - Worker: `spec-driven-html-refresh`
 - URL: https://spec-driven-html-refresh.space-gamexnova.workers.dev
 
-No hay `wrangler.jsonc` en el repo: Nitro genera `.output/server/wrangler.json`
-en cada build. Cualquier binding nuevo se declara en la configuración de Nitro.
+`wrangler.jsonc` existe en la raíz (D1 `DB`, cron, `name`). Nitro genera `.output/server/wrangler.json` en cada build, y `scripts/fix-worker-name.mjs` (paso final de `npm run build`) fuerza el nombre `spec-driven-html-refresh`. Así `wrangler deploy` nunca crea ni actualiza otro Worker, como `nuevospacexnova-spec-driven-html-refresh`.
+Los bindings nuevos se declaran en `wrangler.jsonc`; Nitro los incorpora en el build.
 
 ## Regla obligatoria: servidor e interfaz siempre sincronizados
 
@@ -114,7 +114,7 @@ No asumir que un push, un commit, una integración automática o la ausencia de 
 
 ## Fuente de verdad para publicación: conexión directa de Cloudflare
 
-La verificación de publicación se realiza **directamente mediante la conexión de Cloudflare disponible en ChatGPT**. Esta conexión es la fuente de verdad para determinar qué versión está activa en producción.
+La verificación de publicación se realiza **directamente mediante la conexión de Cloudflare configurada para el proyecto**. Esta conexión es la fuente de verdad para determinar qué versión está activa en producción.
 
 - No considerar suficiente que el cambio esté guardado, commiteado o enviado a GitHub, ni que GitHub muestre checks verdes o una integración automática.
 - Después de cada implementación, consultar Cloudflare directamente y verificar el Worker correcto, su última versión/despliegue, el estado exitoso y que el 100 % del tráfico esté asignado a la versión esperada cuando corresponda.
@@ -124,6 +124,18 @@ La verificación de publicación se realiza **directamente mediante la conexión
 
 **Regla permanente:** utilizar la conexión de Cloudflare para verificar directamente todas las publicaciones. Un cambio no está terminado hasta que Cloudflare confirme la versión activa y se haya comprobado el comportamiento en producción.
 
+
+## Integridad de materia oscura y colas (obligatorio)
+
+- Cada gasto de materia oscura en una mejora de edificio o investigación se registra como recibo en `dark_moves`. Razón de edificio: `Mejora · <id> nivel <N> · planeta <índice>`. Razón de investigación: `Mejora · <id> nivel <N>` (sin planeta).
+- El importe debe ser exactamente `10 × (nivel − 5)` desde el nivel 6; niveles 1 a 5 son gratis. El servidor valida el recibo contra id, nivel, planeta e importe.
+- Un recibo se reembolsa una sola vez: `dark_moves.refund_of` es UNIQUE. Los reembolsos los decide solo el servidor, de forma atómica con el guardado (versión y datos protegidos en el mismo batch D1).
+- `/api/wallet/dark/refund` solo reembolsa un recibo que ya no está en cola ni fue consumido. Nunca reembolsa una construcción en cola ni una ya completada.
+- El cron elimina de la cola, antes de avanzar, cualquier elemento sin recibo válido (`purgeInvalidDarkQueue`). Nunca completa un elemento sin recibo.
+- Acelerar cuesta exactamente 1 materia oscura y exige un recibo válido de un elemento en cola.
+- Nunca devolver materia oscura automáticamente sin demostrar que corresponde.
+- Una migración SQL no se ejecuta en producción sin autorización explícita; se entrega el SQL exacto con su finalidad.
+- Toda implementación de esta sección incluye pruebas (`src/test/dark-integrity.test.ts`), `tsc` sin errores nuevos, build, publicación en Cloudflare y verificación en producción.
 
 ## Motor de tiempo autoritativo (servidor)
 
