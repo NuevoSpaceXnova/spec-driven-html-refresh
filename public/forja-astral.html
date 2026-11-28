@@ -1952,7 +1952,8 @@ async function resolveFlight(f){
   }
   const result=hall.result||{}, found=result.found||{}, lost=result.lost||{};
   const names={metal:"Metal",crystal:"Cristal",deut:"Deuterio"};
-  if(result.event==="resources"){
+  if(result.event==="expired") pushLog("warn","La expedición caducó. El servidor devolvió las naves al hangar.");
+  else if(result.event==="resources"){
     const kind=["metal","crystal","deut"].find(k=>(found[k]||0)>0);
     if(kind) pushLog("ok","Hallazgo: +"+fmt(found[kind])+" de "+names[kind]+ " en un asteroide a la deriva.");
     else pushLog("warn","Hallazgo de recursos, pero el almacén estaba lleno.");
@@ -1962,7 +1963,7 @@ async function resolveFlight(f){
   if(found.token>0) pushLog("ok","Hallazgo: +"+fmt(found.token)+" TOKEN de la reserva.");
   if(found.dark>0) pushLog("ok","Hallazgo: +"+fmt(found.dark)+" de materia oscura de la reserva.");
   pushLog("ok","Resultado del servidor: Metal "+fmt(found.metal||0)+" · Cristal "+fmt(found.crystal||0)+" · Deuterio "+fmt(found.deut||0)+" · Naves "+fmt(found.ships||0)+" · TOKEN "+fmt(found.token||0)+" · Materia oscura "+fmt(found.dark||0));
-  bumpMission("expe",1);
+  if(result.event!=="expired")bumpMission("expe",1);
   saveGame();
   await pushCloud();
   renderLog(); refresh();
