@@ -2274,6 +2274,12 @@ const fleetAction: Route = async (request, db) => {
   const index = moves.findIndex((m:any) => m && m.id === moveId && m.owner === "own");
   if (index < 0) return json({error:"La flota ya no está activa."},404);
   const move = moves[index], currentMs = Date.now();
+  if(action==="cancel"&&Number(move.endAt)<=currentMs){
+    const dueRequest=new Request(request.url,{method:"POST",headers:request.headers,body:JSON.stringify({moveId})});
+    const dueResult=move.phase==="back"?await fleetReturn(dueRequest,db,{} as ApiEnv):(move.mission==="attack"||move.mission==="recycle")?await fleetResolve(dueRequest,db,{} as ApiEnv):await fleetMissionResolve(dueRequest,db);
+    const duePayload=await dueResult.json().catch(()=>({}));
+    return json({...duePayload,alreadyDue:true,cancelled:false},dueResult.status);
+  }
   if (action === "accelerate") {
     if (!["attack","recycle","transport","deploy","spy"].includes(String(move.mission)) || !["out","back"].includes(String(move.phase))) return json({error:"Esta misión no se puede acelerar."},409);
     if(Number(move.endAt)<=currentMs){
