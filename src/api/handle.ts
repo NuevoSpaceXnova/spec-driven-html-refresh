@@ -1032,6 +1032,7 @@ const savePut: Route = async (request, db) => {
   const fleetError = await validateHistoricalFleetGrowth(db, user.id, previous, parsed, checks, currentTime, elapsed);
   if (fleetError) return rejectSave(db, user.id, fleetError);
   const clipped = clipSaveResources(parsed);
+  await normalizeTimedQueueDisplay(db,user.id,parsed,currentTime);
   const cleanAfterClip = JSON.stringify(parsed);
   const statements: BoundStmt[] = [
     db.prepare("UPDATE saves SET data = ?, version = version + 1, updated_at = ? WHERE user_id = ? AND version = ?")
@@ -2280,6 +2281,23 @@ function completeTimedQueues(data:any,clocks:Map<string,number>,nowSec:number):b
  }
  return changed;
 }
+async function normalizeTimedQueueDisplay(db:DB,userId:string,data:any,at:number):Promise<void>{
+ const rows=await db.prepare("SELECT queue_key,started_at FROM save_queue_checks WHERE user_id=? AND queue_key NOT IN ('clock','sched')").bind(userId).all<{queue_key:string;started_at:number}>();
+ const clocks=new Map((rows.results||[]).map(x=>[x.queue_key,Number(x.started_at)]));
+ const sim=Number(data.simSec)||0;
+ for(let i=0;i<(data.planets||[]).length;i++){
+  const p=data.planets[i];let cursor=sim;
+  if(p.queue){
+   const key="b:"+i,start=clocks.get(key)??at,seconds=saveLevelBuildSeconds(p.queue.id,(Number(p.lvl?.[p.queue.id])||0)+1,p.lvl||{});
+   p.queue.total=seconds;p.queue.end=sim+Math.max(0,start+Math.ceil(seconds/3)-at);cursor=p.queue.end;
+   const levels={...(p.lvl||{})};levels[p.queue.id]=(Number(levels[p.queue.id])||0)+1;
+   for(const q of p.queueExtra||[]){const duration=saveLevelBuildSeconds(q.id,(Number(levels[q.id])||0)+1,levels);q.total=duration;q.end=cursor+Math.ceil(duration/3);cursor=q.end;levels[q.id]=(Number(levels[q.id])||0)+1;}
+  }
+  if(p.shipQueue?.length){let start=clocks.get("s:"+i)??at;for(const q of p.shipQueue){q.start=start;q.end=start+Math.max(1,Math.ceil(Number(q.total)||1));start=q.end;}}
+ }
+ let researchCursor=at;
+ for(const q of data.resQueue||[]){const key=researchQueueKey(q.id,q.target),start=clocks.get(key)??researchCursor;q.start=start;q.end=start+researchSeconds(q.id,q.target);researchCursor=q.end;}
+}
 async function processUserTimedState(db:DB,userId:string,at:number,force:boolean):Promise<boolean>{
  const row=await db.prepare("SELECT data,version,updated_at FROM saves WHERE user_id=?").bind(userId).first<{data:string;version:number;updated_at:number}>();if(!row)return false;
  let data:any;try{data=JSON.parse(row.data);}catch{return false;}
@@ -2295,6 +2313,7 @@ async function processUserTimedState(db:DB,userId:string,at:number,force:boolean
   }
   data.simSec=(Number(data.simSec)||0)+elapsed;
  }
+ await normalizeTimedQueueDisplay(db,userId,data,at);
  const upd=await db.prepare("UPDATE saves SET data=?,version=version+1,updated_at=? WHERE user_id=? AND version=?").bind(JSON.stringify(data),at,userId,row.version).run();
  if(!upd.meta?.changes)return false;
  const stmts:BoundStmt[]=[db.prepare("INSERT INTO save_queue_checks(user_id,queue_key,started_at) VALUES(?,'clock',?) ON CONFLICT(user_id,queue_key) DO UPDATE SET started_at=excluded.started_at").bind(userId,at)];
