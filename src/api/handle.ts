@@ -2446,10 +2446,11 @@ async function normalizeTimedQueueDisplay(db:DB,userId:string,data:any,at:number
   const p=data.planets[i];let cursor=sim;
   if(p.queue){
    const key="b:"+i,start=clocks.get(key)??at;let realCursor=start;
-   const seconds=Math.max(1,Number(p.queue.total)||saveLevelBuildSeconds(p.queue.id,(Number(p.lvl?.[p.queue.id])||0)+1,p.lvl||{}));
-   p.queue.total=seconds;realCursor+=Math.ceil(seconds/3);p.queue.end=sim+Math.max(0,realCursor-at);cursor=p.queue.end;
+   const expected=saveLevelBuildSeconds(p.queue.id,(Number(p.lvl?.[p.queue.id])||0)+1,p.lvl||{},vipUntilMs>realCursor*1000),raw=Number(p.queue.total);
+   const seconds=Number.isFinite(raw)&&raw>0&&raw<=365*86400?Math.ceil(raw):expected;
+   p.queue.total=Math.max(1,seconds);realCursor+=Math.ceil(p.queue.total/3);p.queue.end=sim+Math.max(0,realCursor-at);cursor=p.queue.end;
    const levels={...(p.lvl||{})};levels[p.queue.id]=(Number(levels[p.queue.id])||0)+1;
-   for(const q of p.queueExtra||[]){const duration=Math.max(1,Number(q.total)||saveLevelBuildSeconds(q.id,(Number(levels[q.id])||0)+1,levels));q.total=duration;realCursor+=Math.ceil(duration/3);q.end=sim+Math.max(0,realCursor-at);cursor=q.end;levels[q.id]=(Number(levels[q.id])||0)+1;}
+   for(const q of p.queueExtra||[]){const fallback=saveLevelBuildSeconds(q.id,(Number(levels[q.id])||0)+1,levels,vipUntilMs>realCursor*1000),value=Number(q.total),duration=Number.isFinite(value)&&value>0&&value<=365*86400?Math.ceil(value):fallback;q.total=Math.max(1,duration);realCursor+=Math.ceil(q.total/3);q.end=sim+Math.max(0,realCursor-at);cursor=q.end;levels[q.id]=(Number(levels[q.id])||0)+1;}
   }
   if(p.shipQueue?.length){let start=clocks.get("s:"+i)??at;for(const q of p.shipQueue){
     const raw=Number(q.total),expected=serverShipBuildSeconds(q.id,Number(q.n)||1,p.lvl||{},vipUntilMs>start*1000);
