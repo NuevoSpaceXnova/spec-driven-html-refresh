@@ -2296,7 +2296,7 @@ function timedOfficerFraction(data:any,key:string,elapsed:number):number{
  const value=data.officers?.[key];if(typeof value!=="number")return value===true?1:0;
  const remaining=Math.max(0,Number(value)-(Number(data.simSec)||0));return elapsed>0?Math.max(0,Math.min(1,remaining/elapsed)):0;
 }
-function serverProductionRates(data:any,p:any,elapsed:number):{metal:number;crystal:number;deut:number}{
+function serverProductionRates(data:any,p:any,elapsed:number,endAtMs=Date.now()):{metal:number;crystal:number;deut:number}{
  if(p.moon||data.vacation||elapsed<=0)return {metal:0,crystal:0,deut:0};
  const l=p.lvl||{},f=p.fleet||{},prod=data.prod||{},pct=(k:string)=>Math.max(0,Math.min(100,Number(prod[k]??100)))/100,pw=(n:number)=>Math.max(0,n)*Math.pow(1.1,Math.max(0,n));
  const eng=timedOfficerFraction(data,"eng",elapsed),geo=timedOfficerFraction(data,"geo",elapsed);
@@ -2305,7 +2305,7 @@ function serverProductionRates(data:any,p:any,elapsed:number):{metal:number;crys
  const consumption=10*pw(Number(l.mm)||0)*pct("mm")+10*pw(Number(l.mc)||0)*pct("mc")+20*pw(Number(l.ds)||0)*pct("ds");
  const eff=consumption>energy&&consumption>0?energy/consumption:1;
  const alliance=(data.alliance?0.1:0)+(data.empireClass==="collector"?0.1:0)+.15*geo;
- const nowMs=Date.now(),vipStart=nowMs-elapsed*1000,vipActive=Math.max(0,Math.min(elapsed,((Number(data.vipUntil)||0)-vipStart)/1000))/Math.max(1,elapsed);
+ const vipStart=endAtMs-elapsed*1000,vipActive=Math.max(0,Math.min(elapsed,((Number(data.vipUntil)||0)-vipStart)/1000))/Math.max(1,elapsed);
  const vip=1+.5*vipActive;
  return {metal:3*(30+30*pw(Number(l.mm)||0))*eff*(1+alliance)*pct("mm")*vip*elapsed/3600,
  crystal:3*(15+20*pw(Number(l.mc)||0))*eff*(1+alliance)*pct("mc")*vip*elapsed/3600,
@@ -2315,32 +2315,42 @@ async function timedClocks(db:DB,userId:string):Promise<Map<string,number>>{
  const r=await db.prepare("SELECT queue_key,started_at FROM save_queue_checks WHERE user_id=? AND queue_key NOT IN ('clock','sched')").bind(userId).all<{queue_key:string;started_at:number}>();
  return new Map((r.results||[]).map(x=>[x.queue_key,Number(x.started_at)]));
 }
-function completeTimedQueues(data:any,clocks:Map<string,number>,nowSec:number):boolean{
- let changed=false;
- for(let i=0;i<(data.planets||[]).length;i++){
-  const p=data.planets[i];let guard=0;
-  while(p.queue&&guard++<8){
-   const key="b:"+i,start=clocks.get(key);if(start==null)break;
-   const sec=saveLevelBuildSeconds(p.queue.id,(Number(p.lvl?.[p.queue.id])||0)+1,p.lvl||{}),due=start+Math.max(1,Math.ceil(sec/3));if(due>nowSec)break;
-   p.lvl[p.queue.id]=(Number(p.lvl[p.queue.id])||0)+1;p.queue=(p.queueExtra||[]).shift()||null;
-   if(p.queue)clocks.set(key,due);else{clocks.delete(key);delete p.queueExtra;}changed=true;
-  }
-  let ships=0;
-  while(p.shipQueue?.length&&ships++<1000){
-   const key="s:"+i,start=clocks.get(key),q=p.shipQueue[0];if(start==null)break;
-   const due=start+Math.max(1,Math.ceil(Number(q.total)||1));if(due>nowSec)break;
-   p.fleet[q.id]=(Number(p.fleet[q.id])||0)+Number(q.n);p.shipQueue.shift();
-   if(p.shipQueue.length){clocks.set(key,due);p.shipQueue[0].start=due;p.shipQueue[0].end=due+Math.max(1,Math.ceil(Number(p.shipQueue[0].total)||1));}else clocks.delete(key);
-   changed=true;
-  }
+function produceServerSegment(data:any,elapsed:number,endAtSec:number):void{
+ if(elapsed<=0)return;let mined=0;
+ for(const p of data.planets||[]){const rates=serverProductionRates(data,p,elapsed,endAtSec*1000);
+  for(const k of ["metal","crystal","deut"]){const sk=k==="metal"?"sm":k==="crystal"?"sc":"tk",cap=capOfSave(Number(p.lvl?.[sk]||0)),cur=Math.max(0,Number(p.res?.[k])||0),delta=Number(rates[k as keyof typeof rates])||0;p.res[k]=delta<0?Math.max(0,cur+delta):Math.min(cap,cur+delta);}
+  mined+=rates.metal+rates.crystal+Math.max(0,rates.deut);
  }
- let research=0;
- while(data.resQueue?.length&&research++<8){
-  const q=data.resQueue[0],key=researchQueueKey(q.id,q.target),start=clocks.get(key);if(start==null)break;
-  const due=start+researchSeconds(q.id,q.target);if(due>nowSec)break;
-  for(const p of data.planets||[])if(!p.moon)p.lvl[q.id]=Math.max(Number(p.lvl[q.id])||0,Number(q.target)||0);
-  data.resQueue.shift();clocks.delete(key);changed=true;
+ data.stats=data.stats||{wins:0,mined:0};data.stats.mined=(Number(data.stats.mined)||0)+mined;data.simSec=(Number(data.simSec)||0)+elapsed;
+}
+function advanceTimedQueuesChronologically(data:any,clocks:Map<string,number>,fromSec:number,toSec:number):boolean{
+ let cursor=fromSec,changed=false,guard=0;
+ while(guard++<5000){
+  let next:{kind:"build"|"ship"|"research";planet:number;key:string;due:number}|null=null;
+  const choose=(candidate:{kind:"build"|"ship"|"research";planet:number;key:string;due:number})=>{if(!next||candidate.due<next.due)next=candidate;};
+  for(let i=0;i<(data.planets||[]).length;i++){
+   const p=data.planets[i],bkey="b:"+i,bstart=clocks.get(bkey);
+   if(p.queue&&bstart!=null){const sec=saveLevelBuildSeconds(p.queue.id,(Number(p.lvl?.[p.queue.id])||0)+1,p.lvl||{});choose({kind:"build",planet:i,key:bkey,due:bstart+Math.max(1,Math.ceil(sec/3))});}
+   const skey="s:"+i,sstart=clocks.get(skey),order=p.shipQueue?.[0];
+   if(order&&sstart!=null)choose({kind:"ship",planet:i,key:skey,due:sstart+Math.max(1,Math.ceil(Number(order.total)||1))});
+  }
+  const rq=data.resQueue?.[0];if(rq){const key=researchQueueKey(rq.id,rq.target),start=clocks.get(key);if(start!=null)choose({kind:"research",planet:-1,key,due:start+researchSeconds(rq.id,rq.target)});}
+  if(!next||next.due>toSec)break;
+  const eventAt=Math.max(cursor,next.due);
+  if(eventAt>cursor){produceServerSegment(data,eventAt-cursor,eventAt);cursor=eventAt;}
+  if(next.kind==="build"){
+   const p=data.planets[next.planet],id=p.queue.id;p.lvl[id]=(Number(p.lvl[id])||0)+1;p.queue=(p.queueExtra||[]).shift()||null;
+   if(p.queue)clocks.set(next.key,eventAt);else{clocks.delete(next.key);delete p.queueExtra;}
+  }else if(next.kind==="ship"){
+   const p=data.planets[next.planet],q=p.shipQueue[0];p.fleet[q.id]=(Number(p.fleet[q.id])||0)+Number(q.n);p.shipQueue.shift();
+   if(p.shipQueue.length){clocks.set(next.key,eventAt);p.shipQueue[0].start=eventAt;}else clocks.delete(next.key);
+  }else{
+   const q=data.resQueue[0];for(const p of data.planets||[])if(!p.moon)p.lvl[q.id]=Math.max(Number(p.lvl[q.id])||0,Number(q.target)||0);
+   data.resQueue.shift();clocks.delete(next.key);
+  }
+  changed=true;
  }
+ if(toSec>cursor)produceServerSegment(data,toSec-cursor,toSec);
  return changed;
 }
 async function normalizeTimedQueueDisplay(db:DB,userId:string,data:any,at:number,provided?:Map<string,number>):Promise<void>{
@@ -2364,20 +2374,17 @@ async function processUserTimedState(db:DB,userId:string,at:number,force:boolean
  const row=await db.prepare("SELECT data,version,updated_at FROM saves WHERE user_id=?").bind(userId).first<{data:string;version:number;updated_at:number}>();if(!row)return false;
  let data:any;try{data=JSON.parse(row.data);}catch{return false;}
  const cr=await db.prepare("SELECT started_at FROM save_queue_checks WHERE user_id=? AND queue_key='clock'").bind(userId).first<{started_at:number}>();
- const last=Number(cr?.started_at||row.updated_at||at),elapsed=Math.max(0,Math.min(2592000,at-last)),clocks=await timedClocks(db,userId);
- const queueChanged=completeTimedQueues(data,clocks,at);
+ const last=Number(cr?.started_at||row.updated_at||at),elapsed=Math.max(0,Math.min(2592000,at-last)),fromSec=at-elapsed,clocks=await timedClocks(db,userId);
  const exp=await db.prepare("SELECT 1 AS ok FROM expeditions WHERE user_id=? AND rolled_at IS NULL AND ends_at<=? LIMIT 1").bind(userId,at).first();
  const moveDue=(data.moves||[]).some((m:any)=>Number(m?.endAt||0)<=at*1000);
- if(!force&&!queueChanged&&!exp&&!moveDue)return false;
- if(elapsed>0){
-  let mined=0;
-  for(const p of data.planets||[]){const rates=serverProductionRates(data,p,elapsed);
-   for(const k of ["metal","crystal","deut"]){const sk=k==="metal"?"sm":k==="crystal"?"sc":"tk",cap=capOfSave(Number(p.lvl?.[sk]||0)),cur=Math.max(0,Number(p.res?.[k])||0),delta=Number(rates[k as keyof typeof rates])||0;p.res[k]=delta<0?Math.max(0,cur+delta):Math.min(cap,cur+delta);}
-   mined+=rates.metal+rates.crystal+Math.max(0,rates.deut);
-  }
-  data.stats=data.stats||{wins:0,mined:0};data.stats.mined=(Number(data.stats.mined)||0)+mined;
-  data.simSec=(Number(data.simSec)||0)+elapsed;
+ let dueQueue=false;
+ for(let i=0;i<(data.planets||[]).length;i++){const p=data.planets[i],b=clocks.get("b:"+i),ship=clocks.get("s:"+i);
+  if(p.queue&&b!=null&&b+Math.ceil(saveLevelBuildSeconds(p.queue.id,(Number(p.lvl?.[p.queue.id])||0)+1,p.lvl||{})/3)<=at)dueQueue=true;
+  if(p.shipQueue?.length&&ship!=null&&ship+Math.max(1,Math.ceil(Number(p.shipQueue[0].total)||1))<=at)dueQueue=true;
  }
+ const firstResearch=data.resQueue?.[0];if(firstResearch){const start=clocks.get(researchQueueKey(firstResearch.id,firstResearch.target));if(start!=null&&start+researchSeconds(firstResearch.id,firstResearch.target)<=at)dueQueue=true;}
+ if(!force&&!dueQueue&&!exp&&!moveDue)return false;
+ const queueChanged=advanceTimedQueuesChronologically(data,clocks,fromSec,at);
  await normalizeTimedQueueDisplay(db,userId,data,at,clocks);
  const upd=await db.prepare("UPDATE saves SET data=?,version=version+1,updated_at=? WHERE user_id=? AND version=?").bind(JSON.stringify(data),at,userId,row.version).run();
  if(!upd.meta?.changes)return false;
