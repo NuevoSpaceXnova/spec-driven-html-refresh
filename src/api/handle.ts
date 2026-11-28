@@ -1570,7 +1570,7 @@ const prizeBuilding: Route = async (request, db, env) => {
     const p = save.data.planets[planetIndex];
     p.lvl = { ...(p.lvl || {}), [key]: level };
   }
-  if (!(await writePrizeSaveAndLog(db, target.id, save.data, save.version, "edificio:" + key + ":" + planetIndex, level, "Nivel asignado desde administración", gate.user.email))) {
+  if (!(await writePrizeSaveAndLog(db, target.id, save.data, save.version, "edificio:" + key + ":" + planetIndex, level, "Nivel asignado desde administración", user.email))) {
     return json({ error: "La partida cambió al mismo tiempo. Inténtalo de nuevo." }, 409);
   }
   return json({ ok: true });
