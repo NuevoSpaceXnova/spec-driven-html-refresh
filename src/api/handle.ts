@@ -2095,7 +2095,7 @@ const fleetHostileResolve:Route=async(request,db)=>{
   if(debrisTotal>=100000){
     const chance=Math.min(20,Math.floor(debrisTotal/100000));
     const hasMoon=(saved.data.planets||[]).some((p:any)=>p.moon&&p.parent===planet.coords);
-    if(!hasMoon&&Math.random()*100<chance){
+    if(!hasMoon&&saved.data.planets.length<20&&Math.random()*100<chance){
       const lvl:any={},fleet:any={};
       for(const k of [...SAVE_BUILD_KEYS,"en","cm","bl","es","cp","ap","lz","io","im","hd","hy","gv"])lvl[k]=0;
       for(const k of SAVE_UNIT_KEYS)fleet[k]=0;
@@ -2115,6 +2115,22 @@ const fleetHostileResolve:Route=async(request,db)=>{
     const total=accumulated(accountLevel)+(Number(saved.data.levelPts)||0),pct=Number(saved.data.vipUntil||0)>currentMs?10:20,next=Math.max(0,total-Math.floor(total*pct/100));
     let lvl=0;while(lvl<levelPoints.length-1&&next>=accumulated(lvl+1))lvl++;
     if(lvl<accountLevel)saved.data.levelSince=currentMs;saved.data.accountLevel=lvl;saved.data.levelPts=next-accumulated(lvl);
+  }
+  const rival=Array.isArray(saved.data.ranking?.rivals)?saved.data.ranking.rivals.find((x:any)=>x&&x.name===move.rival):null;
+  if(rival){
+    if(rival.accountLevel===undefined){rival.accountLevel=0;rival.levelPts=0;rival.levelSince=currentMs;rival.seasonMax=0;}
+    const levels=[1000,2000,5000,10000,25000,60000],acc=(level:number)=>levels.slice(0,level).reduce((n,v)=>n+v,0);
+    const rl=Math.max(0,Math.min(levels.length-1,Number(rival.accountLevel)||0));
+    if(r.winner==="defender"){
+      const total=acc(rl)+(Number(rival.levelPts)||0),next=Math.max(0,total-Math.floor(total*30/100));
+      let nl=0;while(nl<levels.length-1&&next>=acc(nl+1))nl++;
+      if(nl<rl)rival.levelSince=currentMs;rival.accountLevel=nl;rival.levelPts=next-acc(nl);
+    }else{
+      rival.levelPts=(Number(rival.levelPts)||0)+50;
+      if(currentMs-(Number(rival.levelSince)||currentMs)>=3*24*3600*1000&&rival.levelPts>=levels[rl]&&rl<levels.length-1){
+        rival.levelPts-=levels[rl];rival.accountLevel=rl+1;rival.seasonMax=Math.max(Number(rival.seasonMax)||0,rl+1);rival.levelSince=currentMs;
+      }
+    }
   }
   moves.splice(index,1);saved.data.moves=moves;
   if(!(await writePrizeSave(db,user.id,saved.data,saved.version)))return json({error:"Conflicto al guardar el combate defensivo."},409);
