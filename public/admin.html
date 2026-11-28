@@ -324,6 +324,19 @@
       perms.appendChild(label);
     });
     card.appendChild(perms);
+    var buildingLabel = document.createElement('label');
+    var buildingBox = document.createElement('input');
+    buildingBox.type = 'checkbox';
+    buildingBox.checked = !!a.buildingPermission;
+    buildingBox.addEventListener('change', function () {
+      api('/api/admin/permissions', { email: a.email, section: 'edificios', granted: buildingBox.checked }).then(function (res) {
+        if (!res.ok) { buildingBox.checked = !buildingBox.checked; setErr(res.d.error || 'No se pudo guardar'); return; }
+        setErr('');
+      }).catch(function () { buildingBox.checked = !buildingBox.checked; setErr('Sin conexión con el servidor'); });
+    });
+    buildingLabel.appendChild(buildingBox);
+    buildingLabel.appendChild(document.createTextNode('Subir niveles de edificios y tecnologías'));
+    card.appendChild(buildingLabel);
     return card;
   }
 
