@@ -3747,6 +3747,20 @@ async function resolveFleetAttackServer(m){
     return true;
   }finally{m.resolving=false;}
 }
+async function resolveHostileServer(m){
+  if(m.resolving)return false;
+  m.resolving=true;
+  try{
+    const r=await fetch('/api/fleet/hostile-resolve',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({moveId:m.id})}).catch(()=>null);
+    const d=r?await r.json().catch(()=>({})):{};
+    if(!r||!r.ok){m.resolving=false;setStatus(d.error||'El servidor no pudo resolver la defensa.',true);return false;}
+    if(d.data){localStorage.setItem(SAVE_KEY,d.data);localStorage.setItem(cloudVerKey(),String(d.version));cloudLast=d.data;loadGame(d.data);}
+    if(d.result)pushInbox({kind:'battle',title:'Ataque hostil · Planeta Principal',t:state.simSec,data:null,html:resultHTML(d.result)+lootRows(d.loot||{metal:0,crystal:0,deut:0})});
+    saveGame();await pushCloud();refresh();
+    setStatus('Combate defensivo resuelto y guardado por el servidor.');
+    return true;
+  }finally{m.resolving=false;}
+}
 async function checkMoves(){
   if(checkingMoves)return;
   checkingMoves=true;
@@ -3761,7 +3775,7 @@ async function checkMoves(){
         await resolveFleetAttackServer(m);
         continue;
       }
-      if(m.owner==='enemy'){resolveHostile(m);removed.add(m.id);continue;}
+      if(m.owner==='enemy'){await resolveHostileServer(m);continue;}
       if(m.phase==='out'){if(processMission(m)==='remove')removed.add(m.id);continue;}
       returnFleet(m);removed.add(m.id);
     }
