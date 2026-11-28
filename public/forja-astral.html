@@ -3922,7 +3922,7 @@ function updateFleetCalc(){
 }
 
 
-function launchFleet(){
+async function launchFleet(){
   const f = readFleetForm(), P = activePlanet();
   if (f.total < 1) return setStatus('Selecciona al menos una nave en el hangar.', true);
   if (f.mis === 'jump') return jumpFleet(f);
@@ -3960,7 +3960,8 @@ function launchFleet(){
            targetIdx: toOwn ? f.own : -1, target: pl.target || state.planets[f.own].name,
            label: FLEET_MISSIONS[f.mis] + ' → ' + (pl.target || state.planets[f.own].name),
            fleet:f.sel, cargo:{...f.cargo}, back:pl.secs, startAt:now, endAt:now + pl.secs * 1000});
-  setStatus(FLEET_MISSIONS[f.mis] + ' en marcha. Llegada en ' + mmss(pl.secs) + '.');
+  if(!(await pushCloud())){await pullCloud();setStatus('El servidor no confirmó el lanzamiento de la flota. Se restauró el estado anterior.',true);return;}
+  setStatus(FLEET_MISSIONS[f.mis] + ' lanzada y sincronizada. Llegada en ' + mmss(pl.secs) + '.');
   refresh();
 }
 // Salto Cuántico: transferencia instantánea entre dos lunas con Salto Cuántico
