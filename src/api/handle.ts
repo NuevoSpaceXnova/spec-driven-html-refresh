@@ -1389,7 +1389,10 @@ const expeditionRoll: Route = async (request, db) => {
       .bind(current,expeditionId,user.id).run();
     await db.prepare("INSERT INTO dark_moves (user_id,delta,reason,balance_after,created_at) VALUES (?,?,?,?,?)")
       .bind(user.id,-1,"Aceleración de expedición",dark,current).run();
-    return json({ok:true,action,dark,data:JSON.stringify(saved.data),version:saved.version+1});
+    const claimRequest=new Request(request.url,{method:"POST",headers:request.headers,body:JSON.stringify({action:"claim",expeditionId})});
+    const claimed=await expeditionRoll(claimRequest,db,{} as ApiEnv);
+    const payload=await claimed.json().catch(()=>({}));
+    return json({...payload,dark,accelerated:true},claimed.status);
   }
 
   if (action !== "claim") return json({ error: "Acción no válida" }, 400);
@@ -2160,22 +2163,18 @@ const fleetAction: Route = async (request, db) => {
   if (index < 0) return json({error:"La flota ya no está activa."},404);
   const move = moves[index], currentMs = Date.now();
   if (action === "accelerate") {
-    if (move.mission !== "attack" || move.phase !== "out") return json({error:"Solo puedes acelerar un ataque que va hacia su objetivo."},409);
+    if (move.mission !== "attack" || !["out","back"].includes(String(move.phase))) return json({error:"Solo puedes acelerar un ataque o su regreso."},409);
     await ensureWallet(db,user.id);
-    const wallet = await db.prepare("SELECT dark FROM wallets WHERE user_id=?").bind(user.id).first<{dark:number}>();
-    if ((wallet?.dark ?? 0) < 1) return json({error:"Necesitas 1 materia oscura para acelerar el ataque.",dark:wallet?.dark??0},409);
-    const spend = await db.prepare("UPDATE wallets SET dark=ROUND(dark-1,6),updated_at=? WHERE user_id=? AND dark>=1").bind(now(),user.id).run();
-    if (!spend.meta?.changes) return json({error:"Necesitas 1 materia oscura para acelerar el ataque.",dark:wallet?.dark??0},409);
-    const dark = (wallet?.dark ?? 0)-1;
-    move.endAt = currentMs;
-    move.startAt = Math.min(Number(move.startAt)||currentMs-1,currentMs-1);
-    if (!(await writePrizeSave(db,user.id,saved.data,saved.version))) {
-      const refunded = await creditDark(db,user.id,1,"Reembolso por conflicto al acelerar ataque");
-      return json({error:"No se pudo guardar la aceleración. La materia oscura fue devuelta.",dark:refunded},409);
-    }
-    await db.prepare("INSERT INTO dark_moves (user_id,delta,reason,balance_after,created_at) VALUES (?,?,?,?,?)")
-      .bind(user.id,-1,"Aceleración de ataque",dark,now()).run();
-    return json({ok:true,action,dark,data:JSON.stringify(saved.data),version:saved.version+1});
+    const spend=await db.prepare("UPDATE wallets SET dark=ROUND(dark-1,6),updated_at=? WHERE user_id=? AND dark>=1").bind(now(),user.id).run();
+    if(!spend.meta?.changes){const bal=await db.prepare("SELECT dark FROM wallets WHERE user_id=?").bind(user.id).first<{dark:number}>();return json({error:"Necesitas 1 materia oscura para acelerar el ataque.",dark:bal?.dark??0},409);}
+    const dark=(await db.prepare("SELECT dark FROM wallets WHERE user_id=?").bind(user.id).first<{dark:number}>())?.dark??0;
+    const phase=String(move.phase);move.endAt=currentMs;move.startAt=Math.min(Number(move.startAt)||currentMs-1,currentMs-1);
+    if(!(await writePrizeSave(db,user.id,saved.data,saved.version))){const refunded=await creditDark(db,user.id,1,"Reembolso por conflicto al acelerar ataque");return json({error:"No se pudo guardar la aceleración. La materia oscura fue devuelta.",dark:refunded},409);}
+    await db.prepare("INSERT INTO dark_moves(user_id,delta,reason,balance_after,created_at) VALUES(?,?,?,?,?)").bind(user.id,-1,phase==="out"?"Aceleración de ataque":"Aceleración del regreso del ataque",dark,now()).run();
+    const internal=new Request(request.url,{method:"POST",headers:request.headers,body:JSON.stringify({moveId})});
+    const resolved=phase==="out"?await fleetResolve(internal,db,{} as ApiEnv):await fleetReturn(internal,db,{} as ApiEnv);
+    const payload=await resolved.json().catch(()=>({}));
+    return json({...payload,dark,accelerated:true},resolved.status);
   }
   const planetIndex = Number.isInteger(move.planet) ? move.planet : Number(saved.data.active||0);
   const planet = saved.data.planets?.[planetIndex];
