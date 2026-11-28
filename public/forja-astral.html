@@ -1147,9 +1147,7 @@ const VIP_DAYS_MS = 30 * 86400000;                         // 30 días reales de
 let SAVE_KEY = saveKeyFor(currentUser());
 function saveGame(){
   try {
-    const planetsForSave = state.planets.map((p, i) => ({...p, res: i === 0
-      ? {metal:state.res.metal, crystal:state.res.crystal, deut:state.res.deut, token:state.res.token}
-      : {metal:0, crystal:0, deut:0, token:state.res.token}}));
+    const planetsForSave = state.planets.map(p => ({...p, res:{...p.res, token:state.token}}));
     localStorage.setItem(SAVE_KEY, JSON.stringify({v:2, expFlights:state.expFlights, resQueue:state.resQueue, token:state.token, planets:planetsForSave, active:state.active, moves:state.moves, inbox:state.inbox, market:state.market, galaxy:state.galaxy, debris:state.debris, speed:state.speed, testMode:state.testMode, vipUntil:state.vipUntil,dark:state.dark,dmShips:state.dmShips,animOff:state.animOff, accountLevel:state.accountLevel, seasonMax:state.seasonMax, seasonStart:state.seasonStart, levelPts:state.levelPts, levelSince:state.levelSince, simSec:state.simSec, spent:state.spent, daily:state.daily, expLog:state.expLog, alliance:state.alliance, alliances:state.alliances, ranking:state.ranking, profile:state.profile, wallet:state.wallet, txs:state.txs, officers:state.officers, empireClass:state.empireClass, vacation:state.vacation, prod:state.prod, stats:state.stats, referrals:state.referrals}));
     queueCloud();
     return true;
@@ -1296,14 +1294,11 @@ function loadGame(override){
       state.planets = d.planets;
       state.active = d.active || 0;
       state.planets.forEach(ensureLevels);
-      // Migración transparente: sumar los saldos históricos de todos los planetas.
-      const shared = {metal:0, crystal:0, deut:0};
+      // Cada planeta conserva sus recursos; solo TOKEN se enlaza a la cuenta.
       state.planets.forEach(p => {
-        shared.metal += Number(p.res && p.res.metal) || 0;
-        shared.crystal += Number(p.res && p.res.crystal) || 0;
-        shared.deut += Number(p.res && p.res.deut) || 0;
+        p.res = p.res || {metal:0, crystal:0, deut:0};
+        for (const k of ['metal','crystal','deut']) p.res[k] = Math.max(0, Number(p.res[k]) || 0);
       });
-      state.planets[0].res = {...state.planets[0].res, ...shared};
       linkTokenAll();
       bindActive();
       saveGame();
@@ -1682,7 +1677,7 @@ async function buyOffer(id){
     const P = activePlanet();
     P.fleet[o.res] = (P.fleet[o.res] || 0) + q;
   } else {
-    state.res[o.res] = Math.min(sharedResourceCapacity(o.res), state.res[o.res] + q);
+    state.res[o.res] = Math.min(resourceCapacity(o.res), state.res[o.res] + q);
   }
   o.qty -= q;
   o.price -= cost;
@@ -1726,7 +1721,7 @@ function cancelOffer(id){
     const P = state.planets[o.pl] || activePlanet();
     P.fleet[o.res] = (P.fleet[o.res] || 0) + o.qty;
   } else {
-    state.res[o.res] = Math.min(sharedResourceCapacity(o.res), state.res[o.res] + o.qty);
+    state.res[o.res] = Math.min(resourceCapacity(o.res), state.res[o.res] + o.qty);
   }
   state.market.own = state.market.own.filter(x => x.id !== id);
   state.dirtyMarket = true;
@@ -1798,7 +1793,7 @@ function esc(s){
 }
 function addRes(k, n){
   if (k === 'token') return;   // TOKEN solo entra por el swap y por premios del administrador
-  state.res[k] = Math.min(sharedResourceCapacity(k), state.res[k] + n);
+  state.res[k] = Math.min(resourceCapacity(k), state.res[k] + n);
 }
 function formatRewards(r){
   return Object.keys(r).map(k => '+' + fmt(r[k]) + ' ' + (k === 'token' ? 'Tokens' : RES_NAME[k])).join(' · ');
@@ -2069,7 +2064,7 @@ function postMessage(){
 function claimTribute(){
   if (!state.alliance) return setStatus('Necesitas pertenecer a una alianza.', true);
   if (state.simSec < state.alliance.fortressNext) return setStatus('El tributo aún no está disponible.', true);
-  state.res.deut = Math.min(sharedResourceCapacity('deut'), state.res.deut + 500);
+  state.res.deut = Math.min(resourceCapacity('deut'), state.res.deut + 500);
   state.alliance.fortressNext = state.simSec + 86400;
   state.alliance.msgs.push({author:'Sistema', text:'Tributo de fortaleza reclamado: +500 Deuterio.', t:state.simSec});
   state.wallDirty = true;
@@ -2221,19 +2216,25 @@ let uiN = 0;
 let moveSeq = 0;
 const mmss = s => String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
 
-// Las referencias de estado apuntan al planeta activo; los Tokens y la investigación se mantienen comunes
-function sharedResourceCapacity(resource){
+// Recursos, edificios, almacenes y flotas son locales; TOKEN e investigaciones son del imperio.
+function planetResourceCapacity(P, resource){
   const key = CAP_KEY[resource];
-  return state.planets.reduce((total, p) => total + (p.moon ? 0 : capOf((p.lvl || {})[key] || 0)), 0);
+  return capOf((P && P.lvl || {})[key] || 0);
+}
+function resourceCapacity(resource){ return planetResourceCapacity(activePlanet(), resource); }
+function syncEmpireResearch(){
+  const worlds = state.planets.filter(p => !p.moon);
+  if (!worlds.length) return;
+  TECH_KEYS.forEach(k => {
+    const level = worlds.reduce((n,p) => Math.max(n, Number(p.lvl && p.lvl[k]) || 0), 0);
+    worlds.forEach(p => { p.lvl[k] = level; });
+  });
 }
 function bindActive(){
   const P = state.planets[state.active] || state.planets[0];
   state.active = state.planets.indexOf(P);
-  const shared = state.planets[0].res;
-  state.planets.forEach((planet, i) => {
-    if (i > 0) planet.res = shared;
-  });
-  state.res = shared; state.lvl = P.lvl; state.fleet = P.fleet;
+  syncEmpireResearch();
+  state.res = P.res; state.lvl = P.lvl; state.fleet = P.fleet;
 }
 function renderPlanetSelect(){
   const sel = document.getElementById('planet');
@@ -2242,13 +2243,8 @@ function renderPlanetSelect(){
 }
 function switchPlanet(i){
   if (i === state.active || !state.planets[i]) return;
-  const tok = state.res.token;
-  const tech = {};
-  RES_TECH.forEach(k => { tech[k] = state.lvl[k] || 0; });
   state.active = i;
   bindActive();
-  state.res.token = tok;
-  RES_TECH.forEach(k => { state.lvl[k] = tech[k]; });
   state.last = performance.now();
   renderPlanetSelect();
   render();
@@ -2470,7 +2466,7 @@ async function swap(){
   if (dir === 'buy'){
     const cost = SWAP_BUY * pk;
     if (state.res.token < cost) return setStatus('Tokens insuficientes para ese swap.', true);
-    if (state.res[res] + units > sharedResourceCapacity(res)) return setStatus('El almacén no tiene espacio para ' + fmt(units) + ' unidades.', true);
+    if (state.res[res] + units > resourceCapacity(res)) return setStatus('El almacén no tiene espacio para ' + fmt(units) + ' unidades.', true);
     if (!(await walletSpend(cost, 'Swap compra · ' + RES_NAME[res]))) return;
     addRes(res, units);
     addTx('Swap compra · ' + RES_NAME[res] + ' ' + fmt(units), -cost, 'Completado');
@@ -3128,7 +3124,7 @@ async function cancelBuild(){
   if (!P.queue) return;
   if (P.queue.darkSpendId && !(await walletDarkRefund(P.queue.darkSpendId))) return;
   const c = costOf(P.queue.id, P.lvl[P.queue.id] + 1);
-  RES.forEach(r => { state.res[r] += c[r]; });
+  RES.forEach(r => { state.res[r] = Math.min(resourceCapacity(r), state.res[r] + c[r]); });
   state.spent -= c.metal + c.crystal + c.deut;
   P.queue = null;
   if (P.queueExtra && P.queueExtra.length){
@@ -3192,20 +3188,20 @@ function tick(){
   let dt = (now - state.last) / 1000;
   state.last = now;
   dt = Math.min(dt, 5);
-  const r = state.planets.reduce((sum, P) => {
-    const pr = ratesForPlanet(P);
-    sum.metal += pr.metal; sum.crystal += pr.crystal; sum.deut += pr.deut; sum.fusCons += pr.fusCons;
-    return sum;
-  }, {metal:0, crystal:0, deut:0, fusCons:0});
   const k = state.vacation ? 0 : state.speed / 3600 * dt;
-  state.stats.mined += (r.metal + r.crystal + r.deut) * k;
-  const capM = sharedResourceCapacity('metal'), capC = sharedResourceCapacity('crystal'), capD = sharedResourceCapacity('deut');
-  if (state.res.metal < capM) state.res.metal = Math.min(capM, state.res.metal + r.metal * k);
-  if (state.res.crystal < capC) state.res.crystal = Math.min(capC, state.res.crystal + r.crystal * k);
-  // El deuterio neto descuenta el consumo de todos los reactores de fusión y nunca baja de cero.
-  const netD = (r.deut - r.fusCons) * k;
-  const nd = state.res.deut + netD;
-  state.res.deut = netD < 0 ? Math.max(0, nd) : (state.res.deut < capD ? Math.min(capD, nd) : state.res.deut);
+  state.planets.forEach(P => {
+    if (P.moon) return;
+    const r = ratesForPlanet(P);
+    state.stats.mined += (r.metal + r.crystal + Math.max(0, r.deut - r.fusCons)) * k;
+    for (const resource of ['metal','crystal']) {
+      const cap = planetResourceCapacity(P, resource);
+      if (P.res[resource] < cap) P.res[resource] = Math.min(cap, P.res[resource] + r[resource] * k);
+    }
+    const capD = planetResourceCapacity(P, 'deut');
+    const netD = (r.deut - r.fusCons) * k;
+    const nextD = P.res.deut + netD;
+    P.res.deut = netD < 0 ? Math.max(0, nextD) : (P.res.deut < capD ? Math.min(capD, nextD) : P.res.deut);
+  });
   marketTick(dt);
   simTick(dt);
 }
@@ -3231,7 +3227,7 @@ function simTick(dt){
 /* ============ PLANETAS, LUNAS Y ESCOMBROS ============ */
 function ensurePlanets(){
   if (!state.planets || !state.planets.length){
-    state.planets = [{name:'Ceres Prima [1:1:1]', coords:'1:1:1', res:state.res, lvl:state.lvl, fleet:state.fleet, queue:null, moon:false}];
+    state.planets = [{name:'Ceres Prima [1:1:1]', coords:'1:1:1', res:{metal:500,crystal:300,deut:0}, lvl:state.lvl, fleet:state.fleet, queue:null, moon:false}];
     state.active = 0;
   }
   state.planets.forEach(ensureLevels);
@@ -3245,8 +3241,7 @@ function createMoon(idx){
   if (state.planets.some(x => x.moon && x.parent === P.coords)) return false;
   const base = P.name.split(' [')[0];
   const moon = {name:'Luna · ' + base, coords:P.coords + 'L', parent:P.coords, moon:true, queue:null,
-                res:state.res, lvl:makeLvl(false), fleet:makeFleet()};
-  TECH_KEYS.forEach(k => { moon.lvl[k] = P.lvl[k] || 0; });
+                res:{metal:0,crystal:0,deut:0}, lvl:makeLvl(false), fleet:makeFleet()};
   state.planets.push(moon);
   renderPlanetSelect();
   return true;
@@ -3420,7 +3415,7 @@ function attackPlanet(id){
   MOVE_SHIPS.forEach(k => { state.fleet[k] = 0; });
   const out = resolveAttack(T, att);
   Object.keys(out.survivors).forEach(k => { state.fleet[k] = (state.fleet[k] || 0) + out.survivors[k]; });
-  RES.forEach(k => { P.res[k] = Math.min(sharedResourceCapacity(k), (P.res[k] || 0) + out.loot[k]); });
+  RES.forEach(k => { P.res[k] = Math.min(planetResourceCapacity(P,k), (P.res[k] || 0) + out.loot[k]); });
   pushInbox({kind:'battle', title:'Ataque · ' + T.name + ' (' + T.id + ')', t:state.simSec, data:null,
              html: resultHTML(out.result) + lootRows(out.loot)});
   openModal(out.result.winner === 'attacker' ? 'Victoria en batalla' : 'Derrota en batalla', `
@@ -3593,7 +3588,7 @@ function colonize(id){
   const lvl = makeLvl(false);
   TECH_KEYS.forEach(k => { lvl[k] = state.lvl[k] || 0; });
   lvl.mm = 1; lvl.mc = 1; lvl.sol = 1;
-  state.planets.push({name, coords:id, res:state.res, lvl, fleet:makeFleet(), queue:null, moon:false});
+  state.planets.push({name, coords:id, res:{metal:500,crystal:300,deut:0}, lvl, fleet:makeFleet(), queue:null, moon:false});
   renderPlanetSelect();
   switchPlanet(state.planets.length - 1);
   setStatus('Colonia fundada en ' + id + '. Ahora gestionas ' + name + '.');
@@ -3630,7 +3625,7 @@ function returnFleet(m){
   const P = state.planets[m.planet];
   if (!P) return;
   Object.keys(m.fleet || {}).forEach(k => { P.fleet[k] = (P.fleet[k] || 0) + (m.fleet[k] || 0); });
-  if (m.cargo) RES.forEach(r => { P.res[r] = Math.min(sharedResourceCapacity(r), (P.res[r] || 0) + (m.cargo[r] || 0)); });
+  if (m.cargo) RES.forEach(r => { P.res[r] = Math.min(planetResourceCapacity(P,r), (P.res[r] || 0) + (m.cargo[r] || 0)); });
 }
 function recallMove(id){
   const m = state.moves.find(x => x.id === id);
@@ -3673,7 +3668,7 @@ function processMission(m){
   }
   if (m.mission === 'transport'){
     const T = state.planets[m.targetIdx];
-    if (T) RES.forEach(r => { T.res[r] = Math.min(sharedResourceCapacity(r), (T.res[r] || 0) + (m.cargo[r] || 0)); });
+    if (T) RES.forEach(r => { T.res[r] = Math.min(planetResourceCapacity(T,r), (T.res[r] || 0) + (m.cargo[r] || 0)); });
     m.cargo = {};
     return home();
   }
@@ -5323,7 +5318,7 @@ function refresh(){
   document.querySelectorAll('.vip-badge').forEach(el => el.classList.toggle('is-vip', isVip()));
   document.querySelectorAll('[data-pct]').forEach(el => {
     const r = el.dataset.pct;
-    const cap = sharedResourceCapacity(r);
+    const cap = resourceCapacity(r);
     el.style.width = Math.min(100, state.res[r] / cap * 100).toFixed(1) + '%';
   });
   document.querySelectorAll('[data-danger]').forEach(el => el.classList.toggle('danger', e.deficit));
