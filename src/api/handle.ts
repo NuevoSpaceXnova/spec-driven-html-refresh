@@ -1069,6 +1069,8 @@ const savePut: Route = async (request, db) => {
   const statements: BoundStmt[] = [
     db.prepare("UPDATE saves SET data = ?, version = version + 1, updated_at = ? WHERE user_id = ? AND version = ?")
       .bind(cleanAfterClip, currentTime, user.id, version),
+    db.prepare("INSERT INTO save_queue_checks(user_id,queue_key,started_at) SELECT ?,'clock',? WHERE EXISTS (SELECT 1 FROM saves WHERE user_id=? AND version=? AND data=?) ON CONFLICT(user_id,queue_key) DO UPDATE SET started_at=excluded.started_at")
+      .bind(user.id,currentTime,user.id,version+1,cleanAfterClip),
   ];
   for (const p of parsed.planets) {
     const planetId = saveCheckPlanetId(p);
@@ -1093,7 +1095,6 @@ const savePut: Route = async (request, db) => {
   }
   await syncResearchQueue(db, user.id, previous, parsed, currentTime);
   await syncQueueChecks(db, user.id, previous, parsed, currentTime);
-  await db.prepare("INSERT INTO save_queue_checks(user_id,queue_key,started_at) VALUES(?,'clock',?) ON CONFLICT(user_id,queue_key) DO UPDATE SET started_at=excluded.started_at").bind(user.id,currentTime).run();
   return json({ ok: true, version: version + 1, clipped, resources: parsed.planets.map((p: any) => ({metal:p.res.metal, crystal:p.res.crystal, deut:p.res.deut})) });
 };
 
