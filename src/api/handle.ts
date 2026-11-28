@@ -1002,6 +1002,16 @@ const savePut: Route = async (request, db) => {
   try { previous = JSON.parse(current.data); } catch { return rejectSave(db, user.id, "La copia guardada del servidor no es válida."); }
   const actionError=validateServerOwnedActions(previous,parsed);
   if(actionError)return rejectSave(db,user.id,actionError);
+  const serverProgressChanged=
+    Number(previous.accountLevel||0)!==Number(parsed.accountLevel||0)||
+    Number(previous.seasonMax||0)!==Number(parsed.seasonMax||0)||
+    Number(previous.levelPts||0)!==Number(parsed.levelPts||0)||
+    Number(previous.levelSince||0)!==Number(parsed.levelSince||0)||
+    Number(previous.stats?.wins||0)!==Number(parsed.stats?.wins||0)||
+    JSON.stringify(previous.galaxy?.dmg||{})!==JSON.stringify(parsed.galaxy?.dmg||{})||
+    JSON.stringify(previous.galaxy?.looted||{})!==JSON.stringify(parsed.galaxy?.looted||{})||
+    JSON.stringify(previous.debris||{})!==JSON.stringify(parsed.debris||{});
+  if(serverProgressChanged)return rejectSave(db,user.id,"El resultado de combates, puntos y escombros solo puede actualizarlo el servidor.");
   const darkError = await validateDarkProgression(db, user.id, previous, parsed);
   if (darkError) return rejectSave(db, user.id, darkError);
   const currentTime = now();
@@ -1936,6 +1946,7 @@ const fleetResolve:Route=async(request,db)=>{
   if(!instant&&Number(move.endAt)>currentMs)return json({error:"La flota todavía está en camino."},425);
   if(instant&&(!origin||!Number.isInteger(planetIndex)||planetIndex<0||planetIndex>=20))return json({error:"Planeta de origen no válido."},400);
   const galaxy=saved.data.galaxy||{},colonies=galaxy.colonies||{},targetId=String(move.target||"");
+  saved.data.galaxy=galaxy;
   const base=serverPlanet(targetId);if(!base)return json({error:"Coordenadas del objetivo no válidas."},409);
   const home=()=>{if(!instant){move.phase="back";move.endAt=currentMs+Math.max(20,Math.min(86400,Number(move.back)||20))*1000;}};
   if(!base.occupied||colonies[targetId]){
