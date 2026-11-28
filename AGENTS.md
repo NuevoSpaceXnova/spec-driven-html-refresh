@@ -37,6 +37,38 @@ use the editor.
 - Nunca reescribas historial ya publicado (nada de force push, rebase ni squash).
 - Ningún secreto en el repo. `PANEL_PASSWORD` vive como secreto de Cloudflare.
 
+## Regla no negociable: sincronización servidor–interfaz
+
+El servidor es la única autoridad de la partida. La interfaz es una vista y un medio
+para solicitar acciones; `localStorage` solo puede usarse como caché, nunca como
+fuente definitiva ni como confirmación de una operación.
+
+1. **Toda mutación debe pasar por el servidor.** Esto incluye recursos y saldos,
+   niveles, edificios, almacenes, instalaciones, investigación, colas y sus relojes,
+   naves, defensas, flotas, premios, aceleraciones, cancelaciones y cualquier función
+   que se añada en el futuro. No aceptar como definitivo un cambio hecho solo en el
+   navegador.
+2. **Validar en servidor.** El endpoint debe comprobar identidad, permisos, requisitos,
+   costes, saldo, límites, orden activa y tiempo transcurrido. Nunca confiar en que el
+   cliente haya aplicado correctamente esas reglas.
+3. **Persistir el cambio completo.** Actualizar de forma coherente el estado guardado y
+   los registros autoritativos relacionados: movimientos de saldo, relojes de cola,
+   progresión e historial. Una aceleración o cancelación también debe sincronizar sus
+   relojes y validaciones; no basta con cambiar `end` en JavaScript.
+4. **Confirmar antes de reflejar.** La interfaz debe mostrar el resultado confirmado
+   por el servidor y utilizar los saldos/estado devueltos por este. Si falla la petición,
+   revertir cualquier actualización optimista o recargar el estado autoritativo.
+5. **Un solo comportamiento en todos los caminos.** No crear rutas alternativas que
+   permitan modificar el mismo dato solo desde el cliente. Aplicar la regla a todos
+   los planetas, colas, tipos de construcción, naves y defensas que compartan la función.
+6. **Verificar el ciclo completo antes del commit.** Probar:
+   acción de interfaz → endpoint → validación → persistencia → respuesta → interfaz.
+   Comprobar además que al recargar la página el resultado sigue siendo el mismo.
+
+Si existe discrepancia, prevalece el servidor. No dar por resuelto un fallo porque la
+tarjeta, el botón o `localStorage` muestren el valor esperado. No declarar terminada
+una función si el servidor no conserva y reconoce exactamente ese mismo resultado.
+
 # Qué puedes decidir solo y qué necesita aprobación
 
 | Hazlo sin preguntar | Pide aprobación |
