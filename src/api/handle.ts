@@ -2269,18 +2269,24 @@ const ROUTES: Record<string, Route> = {
 };
 
 
-function timedOfficerOn(data: any,key: string): boolean { const v=data.officers?.[key]; return typeof v==="number"?v>(Number(data.simSec)||0):v===true; }
+function timedOfficerFraction(data:any,key:string,elapsed:number):number{
+ const value=data.officers?.[key];if(typeof value!=="number")return value===true?1:0;
+ const remaining=Math.max(0,Number(value)-(Number(data.simSec)||0));return elapsed>0?Math.max(0,Math.min(1,remaining/elapsed)):0;
+}
 function serverProductionRates(data:any,p:any,elapsed:number):{metal:number;crystal:number;deut:number}{
  if(p.moon||data.vacation||elapsed<=0)return {metal:0,crystal:0,deut:0};
- const l=p.lvl||{},f=p.fleet||{},prod=data.prod||{},pct=(k:string)=>Math.max(0,Math.min(100,Number(prod[k]??100))/100),pw=(n:number)=>Math.max(0,n)*Math.pow(1.1,Math.max(0,n));
- const solar=60*pw(Number(l.sol)||0)*(1+.05*(Number(l.en)||0))*(timedOfficerOn(data,"eng")?1.2:1)*pct("sol");
+ const l=p.lvl||{},f=p.fleet||{},prod=data.prod||{},pct=(k:string)=>Math.max(0,Math.min(100,Number(prod[k]??100)))/100,pw=(n:number)=>Math.max(0,n)*Math.pow(1.1,Math.max(0,n));
+ const eng=timedOfficerFraction(data,"eng",elapsed),geo=timedOfficerFraction(data,"geo",elapsed);
+ const solar=60*pw(Number(l.sol)||0)*(1+.05*(Number(l.en)||0))*(1+.2*eng)*pct("sol");
  const energy=solar+90*(Number(l.fus)||0)*Math.pow(1.05,Number(l.fus)||0)*pct("fus")+5*(Number(f.sat)||0);
  const consumption=10*pw(Number(l.mm)||0)*pct("mm")+10*pw(Number(l.mc)||0)*pct("mc")+20*pw(Number(l.ds)||0)*pct("ds");
  const eff=consumption>energy&&consumption>0?energy/consumption:1;
- const bonus=(data.alliance?.tag||data.alliance?0.1:0)+(data.empireClass==="collector"?0.1:0)+(timedOfficerOn(data,"geo")?0.15:0),vip=Number(data.vipUntil||0)>Date.now()?1.5:1;
- return {metal:3*(30+30*pw(Number(l.mm)||0))*eff*(1+bonus)*pct("mm")*vip*elapsed/3600,
- crystal:3*(15+20*pw(Number(l.mc)||0))*eff*(1+bonus)*pct("mc")*vip*elapsed/3600,
- deut:(3*(10*pw(Number(l.ds)||0)*1.2)*(1+.05*(Number(l.cm)||0))*eff*(1+bonus)*pct("ds")*vip-10*pw(Number(l.fus)||0))*elapsed/3600};
+ const alliance=(data.alliance?0.1:0)+(data.empireClass==="collector"?0.1:0)+.15*geo;
+ const nowMs=Date.now(),vipStart=nowMs-elapsed*1000,vipActive=Math.max(0,Math.min(elapsed,(Number(data.vipUntil)||0)-vipStart))/Math.max(1,elapsed*1000);
+ const vip=1+.5*vipActive;
+ return {metal:3*(30+30*pw(Number(l.mm)||0))*eff*(1+alliance)*pct("mm")*vip*elapsed/3600,
+ crystal:3*(15+20*pw(Number(l.mc)||0))*eff*(1+alliance)*pct("mc")*vip*elapsed/3600,
+ deut:(3*(10*pw(Number(l.ds)||0)*1.2)*(1+.05*(Number(l.cm)||0))*eff*(1+alliance)*pct("ds")*vip-10*pw(Number(l.fus)||0))*elapsed/3600};
 }
 async function timedClocks(db:DB,userId:string):Promise<Map<string,number>>{
  const r=await db.prepare("SELECT queue_key,started_at FROM save_queue_checks WHERE user_id=? AND queue_key NOT IN ('clock','sched')").bind(userId).all<{queue_key:string;started_at:number}>();
