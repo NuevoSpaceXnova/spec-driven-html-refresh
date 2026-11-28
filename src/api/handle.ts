@@ -2496,7 +2496,7 @@ async function processUserTimedState(db:DB,userId:string,at:number,force:boolean
   if(p.shipQueue?.length&&ship!=null&&ship+Math.max(1,Math.ceil(Number(p.shipQueue[0].total)||1))<=at)dueQueue=true;
  }
  const firstResearch=data.resQueue?.[0];if(firstResearch){const start=clocks.get(researchQueueKey(firstResearch.id,firstResearch.target));if(start!=null&&start+researchSeconds(firstResearch.id,firstResearch.target)<=at)dueQueue=true;}
- if(!force&&!dueQueue&&!exp&&!moveDue&&elapsed<60)return false;
+ if(!force&&!dueQueue&&!exp&&!moveDue)return false;
  if(force&&elapsed===0&&!dueQueue&&!exp&&!moveDue)return false;
  advanceTimedQueuesChronologically(data,clocks,fromSec,at,vipUntilMs);
  await normalizeTimedQueueDisplay(db,userId,data,at,clocks,vipUntilMs);
@@ -2553,8 +2553,7 @@ export async function processScheduledGameEvents(env:ApiEnv):Promise<void>{
  const rows=await db.prepare("SELECT s.user_id FROM saves s LEFT JOIN save_queue_checks c ON c.user_id=s.user_id AND c.queue_key='sched' ORDER BY COALESCE(c.started_at,0),s.user_id LIMIT 100").all<{user_id:string}>();
  for(const row of rows.results||[]){try{
   const due=await dueTimedWork(db,row.user_id,at);
-  const done=await processUserTimedState(db,row.user_id,at,false);
-  if(due){if(!done)continue;await runDueRoutes(db,row.user_id);}
+  if(due){const done=await processUserTimedState(db,row.user_id,at,false);if(!done)continue;await runDueRoutes(db,row.user_id);}
   await db.prepare("INSERT INTO save_queue_checks(user_id,queue_key,started_at) VALUES(?,'sched',?) ON CONFLICT(user_id,queue_key) DO UPDATE SET started_at=excluded.started_at").bind(row.user_id,at).run();
  }catch(e){console.error("scheduled game event failed",row.user_id,e);}}
 }
