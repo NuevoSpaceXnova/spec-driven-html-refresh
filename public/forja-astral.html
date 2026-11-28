@@ -2975,7 +2975,10 @@ function reqText(reqs){
 function reqLine(reqs){
   const keys = Object.keys(reqs || {});
   if (!keys.length) return '';
-  return `<div class="stat-line">Requiere: ${keys.map(k => `<span class="${(state.lvl[k] || 0) >= reqs[k] ? 'tag-ok' : 'tag-bad'}">${nameOf(k)} nv ${reqs[k]}</span>`).join(' · ')}</div>`;
+  return `<div class="stat-line">Requiere: ${keys.map(k => {
+    const level = TECH_KEYS.includes(k) ? maxTechLevel(k) : (state.lvl[k] || 0);
+    return `<span class="${level >= reqs[k] ? 'tag-ok' : 'tag-bad'}">${nameOf(k)} nv ${reqs[k]}</span>`;
+  }).join(' · ')}</div>`;
 }
 
 // Porcentaje de producción elegido por edificio (100 % por defecto)
@@ -4707,7 +4710,7 @@ function viewResearch(){
   const lab = state.lvl.lab || 0;
   return `
     <h1 class="page-title">Tecnología</h1>
-    <p class="page-sub">Investigaciones y desbloqueos. Los niveles se comparten entre todos tus planetas y lunas.</p>
+    <p class="page-sub">Investigaciones y desbloqueos. Los niveles se comparten entre planetas y colonias; las lunas quedan excluidas.</p>
     <div class="cc-tabs">${top}</div>
     <div class="cc-tabs" style="border-bottom:0;margin-top:4px">${catTabs}</div>
     <div class="cc-grid" style="margin-top:12px">
