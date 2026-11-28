@@ -3050,7 +3050,8 @@ function reflowQueue(P){
 const RESEARCH_BASE_MIN = {en:10, cm:10, bl:15, es:10, cp:12, ap:60, lz:15, io:25, pl:60, im:30, hd:45, hy:90, gv:120};
 function researchSecondsOf(id, target){ return Math.round(RESEARCH_BASE_MIN[id] * 60 * Math.pow(1.5, target - 1)); }
 function maxTechLevel(id){ return state.planets.filter(P => !P.moon).reduce((m, P) => Math.max(m, (P.lvl[id] || 0)), 0); }
-function resTargetOf(id){ return maxTechLevel(id) + state.resQueue.filter(x => x.id === id).length + 1; }
+function queuedTechTarget(id){ return state.resQueue.filter(x => x.id === id).reduce((m, x) => Math.max(m, Number(x.target) || 0), maxTechLevel(id)); }
+function resTargetOf(id){ return queuedTechTarget(id) + 1; }
 function resQueueEnd(){ const q = state.resQueue; return q.length ? q[q.length - 1].end : 0; }
 // Todas las investigaciones son del imperio: todos los planetas (no lunas) tienen el mismo nivel
 function unifyTechLevels(){
@@ -5241,7 +5242,7 @@ function valueOf(key){
     case 'eProd':   return fmt(e.prod);
     case 'eCons':   return fmt(e.cons);
     case 'fields':  return fmt(usedFields(P)) + ' / ' + fmt(maxFields(P));
-    case 'lvl':     return 'Nivel ' + (TECH_KEYS.includes(a) ? maxTechLevel(a) : (L[a] || 0));
+    case 'lvl': { if (!TECH_KEYS.includes(a)) return 'Nivel ' + (L[a] || 0); const current = maxTechLevel(a), pending = queuedTechTarget(a); return pending > current ? 'Nivel ' + current + ' · en cola hasta ' + pending : 'Nivel ' + current; }
     case 'resqueue': { const t = Math.floor(Date.now() / 1000); return state.resQueue.length ? state.resQueue.map(x => ITEMS[x.id].name + ' nivel ' + x.target + ' · ' + mmss(Math.max(0, x.end - t))).join(' · ') : 'Sin investigaciones en curso.'; }
     case 'dmcost':  { const level = TECH_KEYS.includes(a) ? resTargetOf(a) : (L[a] || 0) + 1; const v = dmCost(a, level); return v ? fmt(state.dark) + '/' + fmt(v) : '—'; }
     case 'cost':    { const level = TECH_KEYS.includes(a) ? resTargetOf(a) : (L[a] || 0) + 1; return fmt(state.res[b] || 0) + '/' + fmt(costOf(a, level)[b]); }
