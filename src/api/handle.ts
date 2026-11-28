@@ -1796,6 +1796,125 @@ const shipAccelerate: Route = async (request, db) => {
   return json({ok:true,dark,data:JSON.stringify(saved.data),version:saved.version+1,completed:{id:order.id,n:order.n}});
 };
 
+const SERVER_PLANET_NAMES = ["Nyx","Brenna","Hadar","Kessel","Orbis","Tarsa","Vael","Oriax"];
+const SERVER_PLAYERS = ["Orión_77","NovaKai","Ferrum_X","Lyra Nocturna","Sigma-9","Kael Vorn","ZeroDelta","Mirai_Q","Aster Ron","Tauro Prime","Vexa_12","Helio Dorn"];
+const SERVER_ALLIANCES = ["","","","NXS","VRD","ORB","AST"];
+const SERVER_COMBAT:Record<string,{a:number;sh:number;s:number;cargo:number;metal:number;crystal:number}> = {
+  nc:{a:0,sh:10,s:4000,cargo:5000,metal:2000,crystal:2000},
+  ng:{a:5,sh:25,s:12000,cargo:25000,metal:6000,crystal:6000},
+  cz:{a:50,sh:10,s:4000,cargo:50,metal:3000,crystal:1000},
+  ch:{a:150,sh:25,s:10000,cargo:100,metal:6000,crystal:4000},
+  cr:{a:400,sh:50,s:27000,cargo:800,metal:20000,crystal:7000},
+  bt:{a:1000,sh:200,s:60000,cargo:1500,metal:45000,crystal:15000},
+  ac:{a:700,sh:400,s:80000,cargo:500,metal:30000,crystal:40000},
+  bm:{a:1000,sh:500,s:75000,cargo:500,metal:50000,crystal:25000},
+  de:{a:2000,sh:500,s:110000,cargo:2000,metal:60000,crystal:50000},
+  dr:{a:200000,sh:500,s:900000,cargo:1000000,metal:5000000,crystal:4000000},
+  rc:{a:0,sh:10,s:16000,cargo:20000,metal:10000,crystal:6000},
+  sp:{a:0,sh:0,s:100,cargo:0,metal:0,crystal:1000},
+  co:{a:0,sh:10,s:3000,cargo:0,metal:10000,crystal:20000},
+  lm:{a:80,sh:20,s:2000,cargo:0,metal:2000,crystal:0},
+  ll:{a:150,sh:25,s:2000,cargo:0,metal:1500,crystal:500},
+  lg:{a:200,sh:100,s:8000,cargo:0,metal:6000,crystal:2000},
+  gc:{a:1100,sh:200,s:35000,cargo:0,metal:20000,crystal:15000},
+  ci:{a:150,sh:500,s:8000,cargo:0,metal:2000,crystal:6000},
+  cpl:{a:3000,sh:300,s:100000,cargo:0,metal:50000,crystal:50000},
+  cs:{a:0,sh:2000,s:20000,cargo:0,metal:0,crystal:20000},
+  cg:{a:0,sh:500,s:100000,cargo:0,metal:20000,crystal:20000}
+};
+const SERVER_TECH_UNIT:Record<string,string>={ll:"lz",lg:"lz",ci:"io",cpl:"pl",bm:"pl"};
+function serverRng(seed:number):()=>number{
+  let a=seed>>>0;
+  return ()=>{a=(a+0x6D2B79F5)|0;let t=Math.imul(a^(a>>>15),1|a);t=(t+Math.imul(t^(t>>>7),61|t))^t;return ((t^(t>>>14))>>>0)/4294967296;};
+}
+function serverPlanet(id:string):any|null{
+  const m=/^(\\d+):(\\d+):(\\d+)$/.exec(id);
+  if(!m)return null;
+  const g=Number(m[1]),s=Number(m[2]),p=Number(m[3]);
+  if(g<1||g>9||s<1||s>499||p<1||p>15)return null;
+  const r=serverRng(g*100003+s*1009+p*31+7);
+  if(r()>0.55)return {id,occupied:false};
+  const name=SERVER_PLANET_NAMES[Math.floor(r()*SERVER_PLANET_NAMES.length)]+" "+g+"."+s+"."+p;
+  const owner=SERVER_PLAYERS[Math.floor(r()*SERVER_PLAYERS.length)];
+  const alli=SERVER_ALLIANCES[Math.floor(r()*SERVER_ALLIANCES.length)];
+  return {id,occupied:true,name,owner,alli,
+    res:{metal:Math.floor(r()*250000),crystal:Math.floor(r()*150000),deut:Math.floor(r()*60000)},
+    fleet:{nc:Math.floor(r()*12),cz:Math.floor(r()*30),cr:Math.floor(r()*4),sp:Math.floor(r()*6)},
+    defense:{lm:Math.floor(r()*40)}};
+}
+function serverApplyDamage(units:any[],damage:number):void{
+  const total=units.reduce((n,u)=>n+Math.max(0,u.hp),0);
+  if(damage<=0||total<=0)return;
+  for(const u of units){if(u.hp<=0||u.n<=0)continue;const share=damage*(u.hp/total);const absorbed=Math.min(share,u.sp);u.sp-=absorbed;u.hp=Math.max(0,u.hp-(share-absorbed));u.n=Math.ceil(u.hp/u.s-1e-9);}
+}
+function serverCombat(att:any,attTech:any,def:any,bonusAtt:number):any{
+  const make=(src:any,tech:any,bonus:number)=>Object.keys(SERVER_COMBAT).filter(k=>(Number(src[k])||0)>0).map(k=>{
+    const c=SERVER_COMBAT[k],unitTech=SERVER_TECH_UNIT[k],tm=unitTech?(Number(tech[unitTech])||0):0;
+    const shield=(1+0.1*(Number(tech.escudos)||0))*bonus,structure=1+0.1*(Number(tech.blindaje)||0);
+    const attack=(1+0.1*(Number(tech.armas)||0))*(1+0.05*tm)*bonus,n=Number(src[k]);
+    return {k,n0:n,n,a:c.a*attack,sh:c.sh*shield,s:c.s*structure,hp:n*c.s*structure,sp:0};
+  });
+  const A=make(att,attTech,bonusAtt),D=make(def,{},1),alive=(list:any[])=>list.reduce((n,u)=>n+u.n,0),log:string[]=[];
+  for(let round=1;round<=6;round++){
+    if(alive(A)<=0||alive(D)<=0)break;
+    A.forEach(u=>u.sp=u.n*u.sh);D.forEach(u=>u.sp=u.n*u.sh);
+    const da=A.reduce((n,u)=>n+u.n*u.a,0),dd=D.reduce((n,u)=>n+u.n*u.a,0);
+    serverApplyDamage(D,da);serverApplyDamage(A,dd);
+    log.push("Ronda "+round+": el atacante inflige "+Math.floor(da)+" de daño y el defensor "+Math.floor(dd)+".");
+  }
+  const aStart:any={},aEnd:any={},dStart:any={},dEnd:any={};
+  A.forEach(u=>{aStart[u.k]=u.n0;aEnd[u.k]=u.n;});D.forEach(u=>{dStart[u.k]=u.n0;dEnd[u.k]=u.n;});
+  const aN=alive(A),dN=alive(D),aHp=A.reduce((n,u)=>n+u.hp,0),dHp=D.reduce((n,u)=>n+u.hp,0);
+  const share=aHp+dHp>0?aHp/(aHp+dHp):0.5;
+  const winner=aN>0&&dN===0?"attacker":dN>0&&aN===0?"defender":aN===0&&dN===0?"draw":Math.abs(share-0.5)<0.05?"draw":share>0.5?"attacker":"defender";
+  let lostA=0,lostD=0,debrisM=0,debrisC=0;
+  A.forEach(u=>lostA+=u.n0-u.n);D.forEach(u=>lostD+=u.n0-u.n);
+  [...A,...D].forEach(u=>{if(["lm","ll","lg","gc","ci","cpl","cs","cg"].includes(u.k))return;const lost=u.n0-u.n,c=SERVER_COMBAT[u.k];debrisM+=lost*c.metal*0.3;debrisC+=lost*c.crystal*0.3;});
+  return {winner,winPct:Math.round(share*100),aStart,aEnd,dStart,dEnd,lostA,lostD,debris:{metal:Math.floor(debrisM),crystal:Math.floor(debrisC)},log};
+}
+const fleetResolve:Route=async(request,db)=>{
+  const user=await currentUser(request,db);if(!user)return json({error:"No autorizado"},401);
+  const body=await readJson(request),moveId=String(body?.moveId||"");
+  if(!moveId||moveId.length>128)return json({error:"Movimiento no válido."},400);
+  const saved=await readPrizeSave(db,user.id);if(!saved)return json({error:"No se encontró la partida."},404);
+  const moves=Array.isArray(saved.data.moves)?saved.data.moves:[];
+  const move=moves.find((m:any)=>m&&m.id===moveId&&m.owner==="own");
+  if(!move||move.mission!=="attack"||move.phase!=="out")return json({error:"El ataque ya no está activo."},409);
+  const currentMs=Date.now();if(Number(move.endAt)>currentMs)return json({error:"La flota todavía está en camino."},425);
+  const galaxy=saved.data.galaxy||{},colonies=galaxy.colonies||{},targetId=String(move.target||"");
+  const base=serverPlanet(targetId);if(!base)return json({error:"Coordenadas del objetivo no válidas."},409);
+  const home=()=>{move.phase="back";move.endAt=currentMs+Math.max(20,Math.min(86400,Number(move.back)||20))*1000;};
+  if(!base.occupied||colonies[targetId]){home();if(!(await writePrizeSave(db,user.id,saved.data,saved.version)))return json({error:"Conflicto al guardar el regreso."},409);return json({ok:true,skipped:true,data:JSON.stringify(saved.data),version:saved.version+1});}
+  const dmgMap=galaxy.dmg||{},lootMap=galaxy.looted||{},priorDmg=dmgMap[targetId]||{},priorLoot=lootMap[targetId]||{};
+  const targetFleet:any={},targetDef:any={};
+  for(const [k,n] of Object.entries(base.fleet||{}))targetFleet[k]=Math.max(0,Number(n)-Number(priorDmg[k]||0));
+  for(const [k,n] of Object.entries(base.defense||{}))targetDef[k]=Math.max(0,Number(n)-Number(priorDmg[k]||0));
+  const def={...targetFleet,...targetDef},att:any={};
+  if(!move.fleet||typeof move.fleet!=="object")return json({error:"Flota atacante no válida."},409);
+  for(const [k,n] of Object.entries(move.fleet)){if(!SERVER_COMBAT[k]||!Number.isInteger(n)||Number(n)<0||Number(n)>1e9)return json({error:"Composición de flota no válida."},409);if(Number(n)>0)att[k]=Number(n);}
+  if(!Object.keys(att).some(k=>SERVER_COMBAT[k].a>0))return json({error:"No hay naves de combate en la flota."},409);
+  const tech:any={};for(const k of ["cp","bl","lz","io","pl","hy"])tech[k]=Math.max(0,...(saved.data.planets||[]).filter((p:any)=>!p.moon).map((p:any)=>Number(p.lvl?.[k])||0));
+  const r=serverCombat(att,{armas:tech.cp,escudos:tech.bl,blindaje:0,lz:tech.lz,io:tech.io,pl:tech.pl},def,String(saved.data.empireClass||"")==="general"?1.15:1);
+  const debris=r.debris;
+  if(debris.metal+debris.crystal>0){saved.data.debris=saved.data.debris||{};const d=saved.data.debris[targetId]||(saved.data.debris[targetId]={metal:0,crystal:0});d.metal+=debris.metal;d.crystal+=debris.crystal;}
+  galaxy.dmg=galaxy.dmg||{};const record=galaxy.dmg[targetId]||(galaxy.dmg[targetId]={});
+  for(const k of Object.keys(r.dStart)){const lost=(r.dStart[k]||0)-(r.dEnd[k]||0);if(lost>0)record[k]=(record[k]||0)+lost;}
+  const loot={metal:0,crystal:0,deut:0};
+  if(r.winner==="attacker"){
+    let capacity=Object.keys(r.aEnd).reduce((sum,k)=>sum+(r.aEnd[k]||0)*(SERVER_COMBAT[k]?.cargo||0),0)*(1+0.05*tech.hy);
+    for(const k of ["metal","crystal","deut"]){const amount=Math.max(0,Number(base.res[k]||0)-Number(priorLoot[k]||0));const take=Math.min(Math.floor(amount*0.5),Math.max(0,Math.floor(capacity)));loot[k]=take;capacity-=take;}
+    galaxy.looted=galaxy.looted||{};const rec=galaxy.looted[targetId]||(galaxy.looted[targetId]={metal:0,crystal:0,deut:0});
+    for(const k of ["metal","crystal","deut"])rec[k]=(rec[k]||0)+loot[k];
+    saved.data.stats=saved.data.stats||{wins:0,mined:0};saved.data.stats.wins=(saved.data.stats.wins||0)+1;
+  }
+  move.fleet=Object.fromEntries(Object.entries(r.aEnd).filter(([,n])=>Number(n)>0));
+  move.cargo=loot;home();
+  if(r.winner==="attacker")saved.data.levelPts=(Number(saved.data.levelPts)||0)+50;
+  else {const total=Math.max(0,Number(saved.data.levelPts)||0);saved.data.levelPts=Math.max(0,total-Math.floor(total*30/100));}
+  if(!(await writePrizeSave(db,user.id,saved.data,saved.version)))return json({error:"Conflicto al guardar el resultado del combate."},409);
+  return json({ok:true,data:JSON.stringify(saved.data),version:saved.version+1,result:r,loot,target:{id:targetId,name:base.name,owner:base.owner}});
+};
+
 const fleetAction: Route = async (request, db) => {
   const user = await currentUser(request, db);
   if (!user) return json({error:"No autorizado"},401);
@@ -1858,6 +1977,7 @@ const ROUTES: Record<string, Route> = {
   "POST /api/vip/buy": vipBuy,
   "POST /api/expedition/roll": expeditionRoll,
   "POST /api/fleet/action": fleetAction,
+  "POST /api/fleet/resolve": fleetResolve,
   "POST /api/ship/accelerate": shipAccelerate,
   "GET /api/admin/reserves": reservesGet,
   "POST /api/prizes/lookup": prizeLookup,
