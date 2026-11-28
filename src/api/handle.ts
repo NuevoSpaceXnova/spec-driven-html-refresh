@@ -721,7 +721,7 @@ function serverShipBuildSeconds(id:string,quantity:number,levels:any,vip:boolean
 async function validateShipQueue(db:DB,userId:string,previous:any,next:any):Promise<string>{
  const vip=(await vipUntilFor(db,userId))>Date.now();
  for(let i=0;i<(next.planets||[]).length;i++){
-  const old=previous.planets?.[i],p=next.planets[i];if(!old)continue;
+  const old=previous.planets?.[i]||{shipQueue:[]},p=next.planets[i];
   const oldQueue=old.shipQueue||[],newQueue=p.shipQueue||[],same=(a:any,b:any)=>String(a.id)+"|"+String(a.n)+"|"+String(a.total)===String(b.id)+"|"+String(b.n)+"|"+String(b.total);
   let oldCursor=0,appending=false;
   for(const q of newQueue){
