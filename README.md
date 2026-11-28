@@ -9,7 +9,7 @@ naves, defensas, mercado, expediciones y pase VIP.
 |---|---|---|
 | Juego | `public/forja-astral.html` | Un solo HTML con JavaScript simple. Toda la lógica del juego. |
 | App contenedora | `src/routes/` | React + TanStack Start. `/` muestra el juego a pantalla completa. |
-| Servidor | `src/api/handle.ts`, llamado desde `src/server.ts` para `/api/*` | Cuentas, sesiones, saldo TOKEN, VIP, expediciones, panel. |
+| Servidor | `src/api/handle.ts`, llamado desde `src/server.ts` para `/api/*` | Cuentas, sesiones, saldos, VIP, colas, flotas, cálculo de combates, resultados de expediciones y panel. |
 | Base de datos | D1 `xnova-evolution`, binding `DB` | Esquema en `db/schema.sql`. |
 | Panel | `public/admin.html` | 13 secciones. Requiere rol admin + contraseña del panel. |
 | Swap (demo) | `public/swap.html` | Precios ficticios. No mueve dinero real. |
@@ -52,6 +52,10 @@ nunca la fuente definitiva.
   asociados: saldos y movimientos de auditoría, niveles, relojes de cola,
   progresión e historial que correspondan. Evitar que la interfaz muestre un nivel
   completado si el servidor todavía lo considera pendiente.
+- Los resultados aleatorios y competitivos nunca se calculan en el navegador:
+  el servidor determina las bajas y supervivientes de cada combate, el botín,
+  los escombros, los puntos, los eventos y las recompensas de expediciones.
+  El navegador solo representa el resultado devuelto por el servidor.
 - La respuesta del servidor debe devolver el estado o los datos autoritativos necesarios
   para actualizar la interfaz. La interfaz debe reflejar el resultado confirmado; si la
   operación falla, no debe conservar cambios optimistas y debe restaurar o volver a
