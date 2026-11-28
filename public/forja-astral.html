@@ -3792,7 +3792,6 @@ async function checkMoves(){
   checkingMoves=true;
   try{
     const now=Date.now();
-    if(state.vacation)state.moves=state.moves.filter(m=>m.owner!=='enemy');
     const done=state.moves.filter(m=>m.endAt<=now);
     if(!done.length)return;
     const removed=new Set();
