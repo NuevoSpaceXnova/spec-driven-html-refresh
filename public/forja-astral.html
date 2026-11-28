@@ -3591,6 +3591,7 @@ function colonize(id){
   TECH_KEYS.forEach(k => { lvl[k] = state.lvl[k] || 0; });
   lvl.mm = 1; lvl.mc = 1; lvl.sol = 1;
   state.planets.push({name, coords:id, res:{metal:500,crystal:300,deut:0}, lvl, fleet:makeFleet(), queue:null, moon:false});
+  linkTokenAll();
   renderPlanetSelect();
   switchPlanet(state.planets.length - 1);
   setStatus('Colonia fundada en ' + id + '. Ahora gestionas ' + name + '.');
