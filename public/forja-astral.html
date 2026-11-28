@@ -4149,7 +4149,7 @@ function accelerateDefenseQueue(id){ return accelerateUnitQueue(id,true); }
 
 function shipQueueHTML(){
   const sq = activePlanet().shipQueue || [];
-  if (!sq.length) return '<div class="empty">No hay naves en construcción.</div>';
+  if (!sq.length) return '<div class="empty">No hay naves ni defensas en construcción.</div>';
   return sq.map((it, i) => {
     const rem = Math.max(0, it.end - state.simSec);
     const pct = it.total ? Math.min(100, Math.max(0, (state.simSec - it.start) / it.total * 100)) : 100;
@@ -5069,7 +5069,7 @@ function viewShipyard(){
       <button class="btn inline" data-action="subtab" data-sub="defense" ${tab === 'defense' ? 'disabled' : ''}>Defensas Planetarias</button>
     </div>
     <section class="panel pad hex-dark" style="margin-bottom:16px">
-      <h2 class="section-title" style="margin-top:0">Cola de construcción de naves</h2>
+      <h2 class="section-title" style="margin-top:0">Cola de producción · Naves y defensas</h2>
       <div id="shipq">${shipQueueHTML()}</div>
     </section>
     <div class="grid ships-grid">${keys.map(shipCard).join('')}</div>`;
