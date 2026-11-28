@@ -1177,14 +1177,15 @@ async function pushCloud(){
     if (r.ok){
       localStorage.setItem(cloudVerKey(), String(d.version));
       if (d.clipped && Array.isArray(d.resources)){
-        const res = d.resources[0];
-        if (res && state.planets && state.planets[0]){
-          state.planets[0].res.metal = res.metal;
-          state.planets[0].res.crystal = res.crystal;
-          state.planets[0].res.deut = res.deut;
-          bindActive();
-          saveGame();
-        }
+        d.resources.forEach((res, i) => {
+          const planet = state.planets && state.planets[i];
+          if (!planet || !res) return;
+          planet.res.metal = res.metal;
+          planet.res.crystal = res.crystal;
+          planet.res.deut = res.deut;
+        });
+        bindActive();
+        saveGame();
       }
       // Solo se marca como sincronizada la copia exacta enviada; nunca una edición posterior.
       cloudLast = data;
