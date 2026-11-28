@@ -2314,7 +2314,7 @@ function serverProductionRates(data:any,p:any,elapsed:number,endAtMs=Date.now())
 }
 async function timedClocks(db:DB,userId:string):Promise<Map<string,number>>{
  const r=await db.prepare("SELECT queue_key,started_at FROM save_queue_checks WHERE user_id=? AND queue_key NOT IN ('clock','sched')").bind(userId).all<{queue_key:string;started_at:number}>();
- return new Map((r.results||[]).map(x=>[x.queue_key,Number(x.started_at)]));
+ return new Map((r.results||[]).map(x=>[x.queue_key,Number(x.started_at)] as [string,number]));
 }
 function produceServerSegment(data:any,elapsed:number,endAtSec:number):void{
  if(elapsed<=0)return;let mined=0;
@@ -2327,15 +2327,15 @@ function produceServerSegment(data:any,elapsed:number,endAtSec:number):void{
 function advanceTimedQueuesChronologically(data:any,clocks:Map<string,number>,fromSec:number,toSec:number):boolean{
  let cursor=fromSec,changed=false,guard=0;
  while(guard++<5000){
-  let next:{kind:"build"|"ship"|"research";planet:number;key:string;due:number}|null=null;
-  const choose=(candidate:{kind:"build"|"ship"|"research";planet:number;key:string;due:number})=>{if(!next||candidate.due<next.due)next=candidate;};
+  const candidates:{kind:"build"|"ship"|"research";planet:number;key:string;due:number}[]=[];
   for(let i=0;i<(data.planets||[]).length;i++){
    const p=data.planets[i],bkey="b:"+i,bstart=clocks.get(bkey);
-   if(p.queue&&bstart!=null){const sec=saveLevelBuildSeconds(p.queue.id,(Number(p.lvl?.[p.queue.id])||0)+1,p.lvl||{});choose({kind:"build",planet:i,key:bkey,due:bstart+Math.max(1,Math.ceil(sec/3))});}
+   if(p.queue&&bstart!=null){const sec=saveLevelBuildSeconds(p.queue.id,(Number(p.lvl?.[p.queue.id])||0)+1,p.lvl||{});candidates.push({kind:"build",planet:i,key:bkey,due:bstart+Math.max(1,Math.ceil(sec/3))});}
    const skey="s:"+i,sstart=clocks.get(skey),order=p.shipQueue?.[0];
-   if(order&&sstart!=null)choose({kind:"ship",planet:i,key:skey,due:sstart+Math.max(1,Math.ceil(Number(order.total)||1))});
+   if(order&&sstart!=null)candidates.push({kind:"ship",planet:i,key:skey,due:sstart+Math.max(1,Math.ceil(Number(order.total)||1))});
   }
-  const rq=data.resQueue?.[0];if(rq){const key=researchQueueKey(rq.id,rq.target),start=clocks.get(key);if(start!=null)choose({kind:"research",planet:-1,key,due:start+researchSeconds(rq.id,rq.target)});}
+  const rq=data.resQueue?.[0];if(rq){const key=researchQueueKey(rq.id,rq.target),start=clocks.get(key);if(start!=null)candidates.push({kind:"research",planet:-1,key,due:start+researchSeconds(rq.id,rq.target)});}
+  const next=candidates.sort((a,b)=>a.due-b.due)[0];
   if(!next||next.due>toSec)break;
   const eventAt=Math.max(cursor,next.due);
   if(eventAt>cursor){produceServerSegment(data,eventAt-cursor,eventAt);cursor=eventAt;}
@@ -2356,7 +2356,7 @@ function advanceTimedQueuesChronologically(data:any,clocks:Map<string,number>,fr
 }
 async function normalizeTimedQueueDisplay(db:DB,userId:string,data:any,at:number,provided?:Map<string,number>):Promise<void>{
  let clocks=provided;
- if(!clocks){const rows=await db.prepare("SELECT queue_key,started_at FROM save_queue_checks WHERE user_id=? AND queue_key NOT IN ('clock','sched')").bind(userId).all<{queue_key:string;started_at:number}>();clocks=new Map((rows.results||[]).map(x=>[x.queue_key,Number(x.started_at)]));}
+ if(!clocks){const rows=await db.prepare("SELECT queue_key,started_at FROM save_queue_checks WHERE user_id=? AND queue_key NOT IN ('clock','sched')").bind(userId).all<{queue_key:string;started_at:number}>();clocks=new Map((rows.results||[]).map(x=>[x.queue_key,Number(x.started_at)] as [string,number]));}
  const sim=Number(data.simSec)||0;
  for(let i=0;i<(data.planets||[]).length;i++){
   const p=data.planets[i];let cursor=sim;
