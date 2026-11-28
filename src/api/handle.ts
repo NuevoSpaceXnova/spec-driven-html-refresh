@@ -2001,6 +2001,18 @@ const fleetHostileResolve:Route=async(request,db)=>{
   }
   const debris=r.debris;
   if(debris.metal+debris.crystal>0){saved.data.debris=saved.data.debris||{};const id=String(planet.coords||"");const d=saved.data.debris[id]||(saved.data.debris[id]={metal:0,crystal:0});d.metal+=debris.metal;d.crystal+=debris.crystal;}
+  const debrisTotal=debris.metal+debris.crystal;
+  if(debrisTotal>=100000){
+    const chance=Math.min(20,Math.floor(debrisTotal/100000));
+    const hasMoon=(saved.data.planets||[]).some((p:any)=>p.moon&&p.parent===planet.coords);
+    if(!hasMoon&&Math.random()*100<chance){
+      const lvl:any={},fleet:any={};
+      for(const k of [...SAVE_BUILD_KEYS,"en","cm","bl","es","cp","ap","lz","io","im","hd","hy","gv"])lvl[k]=0;
+      for(const k of SAVE_UNIT_KEYS)fleet[k]=0;
+      const baseName=String(planet.name||"Planeta").split(" [")[0];
+      saved.data.planets.push({name:"Luna · "+baseName,coords:String(planet.coords)+"L",parent:planet.coords,moon:true,queue:null,res:{metal:0,crystal:0,deut:0},lvl,fleet});
+    }
+  }
   if(r.winner==="defender")saved.data.stats={...(saved.data.stats||{}),wins:(Number(saved.data.stats?.wins)||0)+1,mined:Number(saved.data.stats?.mined)||0};
   const levelPoints=[1000,2000,5000,10000,25000,60000],accumulated=(level:number)=>levelPoints.slice(0,level).reduce((n,v)=>n+v,0);
   const accountLevel=Math.max(0,Math.min(levelPoints.length-1,Number(saved.data.accountLevel)||0));
