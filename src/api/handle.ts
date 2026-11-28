@@ -1417,9 +1417,10 @@ const expeditionRoll: Route = async (request, db) => {
       .bind(current,expeditionId,user.id).run();
     await db.prepare("INSERT INTO dark_moves (user_id,delta,reason,balance_after,created_at) VALUES (?,?,?,?,?)")
       .bind(user.id,-1,"Aceleración de expedición",dark,current).run();
-    const claimRequest=new Request(request.url,{method:"POST",headers:request.headers,body:JSON.stringify({action:"claim",expeditionId})});
+    const claimRequest=new Request(request.url,{method:"POST",headers:request.headers,body:JSON.stringify({action:"accelerated-claim",expeditionId})});
     const claimed=await expeditionRoll(claimRequest,db,{} as ApiEnv);
     const payload=await claimed.json().catch(()=>({}));
+    if(!claimed.ok){const refunded=await creditDark(db,user.id,1,"Reembolso por aceleración de expedición no completada");return json({error:"No se pudo completar la expedición acelerada. La materia oscura fue devuelta.",dark:refunded},claimed.status);}
     return json({...payload,dark,accelerated:true},claimed.status);
   }
 
@@ -1453,7 +1454,7 @@ const expeditionRoll: Route = async (request, db) => {
 
   const lastClaim = await db.prepare("SELECT MAX(rolled_at) AS rolled_at FROM expeditions WHERE user_id = ?")
     .bind(user.id).first<{ rolled_at: number | null }>();
-  if (lastClaim?.rolled_at != null && current - lastClaim.rolled_at < EXPEDITION_CLAIM_COOLDOWN_SECONDS) {
+  if (action !== "accelerated-claim" && lastClaim?.rolled_at != null && current - lastClaim.rolled_at < EXPEDITION_CLAIM_COOLDOWN_SECONDS) {
     return json({ error: "Debes esperar 30 segundos entre reclamaciones." }, 429);
   }
   const saved = await readPrizeSave(db,user.id);
