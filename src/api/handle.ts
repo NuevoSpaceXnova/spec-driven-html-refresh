@@ -927,40 +927,44 @@ const saveGet: Route = async (request, db) => {
   } catch { return json({ data: null, version: row.version }); }
 };
 function validateServerOwnedActions(previous:any,next:any):string|null{
-  const oldFlights=Array.isArray(previous.expFlights)?previous.expFlights:[];
-  const newFlights=Array.isArray(next.expFlights)?next.expFlights:[];
-  if(JSON.stringify(oldFlights)!==JSON.stringify(newFlights))return "Las expediciones solo pueden iniciarse, acelerarse, cancelarse o reclamarse desde el servidor.";
-  const oldMoves=Array.isArray(previous.moves)?previous.moves:[];
-  const newMoves=Array.isArray(next.moves)?next.moves:[];
-  const newById=new Map(newMoves.filter((m:any)=>m&&typeof m.id==="string").map((m:any)=>[m.id,m]));
-  for(const old of oldMoves){
-    if(old?.owner==="own"&&old?.mission==="attack"){
-      const current=newById.get(old.id);
-      if(!current||JSON.stringify(current)!==JSON.stringify(old))return "Los ataques activos solo pueden resolverse, acelerarse o cancelarse desde el servidor.";
-    }
+ const managed=["attack","recycle","transport","deploy","spy"];
+ const oldMoves=Array.isArray(previous.moves)?previous.moves:[],newMoves=Array.isArray(next.moves)?next.moves:[];
+ const newById=new Map(newMoves.filter((m:any)=>m&&typeof m.id==="string").map((m:any)=>[m.id,m]));
+ for(const old of oldMoves){
+  if(old?.owner==="own"&&managed.includes(String(old?.mission))){
+   const current=newById.get(old.id);
+   if(!current||JSON.stringify(current)!==JSON.stringify(old))return "Las misiones activas solo pueden resolverse, acelerar o cancelar desde el servidor.";
   }
-  const oldIds=new Set(oldMoves.map((m:any)=>m?.id));
-  const spent:Record<number,Record<string,number>>={};
-  for(const move of newMoves){
-    if(!move||move.owner!=="own"||move.mission!=="attack"||oldIds.has(move.id))continue;
-    if(move.phase!=="out"||!Number.isInteger(move.planet)||move.planet<0||move.planet>=next.planets.length||!/^\\d+:\\d+:\\d+$/.test(String(move.target||""))||!Number.isFinite(move.startAt)||!Number.isFinite(move.endAt)||move.endAt<=Date.now()||move.startAt>Date.now()+30000)return "Orden de ataque no válida.";
-    if(!move.fleet||typeof move.fleet!=="object")return "Composición de ataque no válida.";
-    let total=0;spent[move.planet]=spent[move.planet]||{};
-    for(const [key,value] of Object.entries(move.fleet)){
-      if(!SERVER_COMBAT[key]||!Number.isInteger(value)||Number(value)<0||Number(value)>1e9)return "Composición de ataque no válida.";
-      total+=Number(value);spent[move.planet][key]=(spent[move.planet][key]||0)+Number(value);
-    }
-    if(total<1)return "No puedes enviar una flota vacía.";
+ }
+ const oldIds=new Set(oldMoves.map((m:any)=>m?.id)),spent:Record<number,Record<string,number>>={};
+ for(const move of newMoves){
+  if(!move||move.owner!=="own"||!managed.includes(String(move.mission))||oldIds.has(move.id))continue;
+  if(move.phase!=="out"||!Number.isInteger(move.planet)||move.planet<0||move.planet>=next.planets.length||!Number.isFinite(move.startAt)||!Number.isFinite(move.endAt)||move.endAt<=Date.now()||move.startAt>Date.now()+30000)return "Orden de flota no válida.";
+  const local=["attack","recycle","spy"].includes(move.mission);
+  if(local&&!/^\\d+:\\d+:\\d+$/.test(String(move.target||"")))return "Coordenadas de misión no válidas.";
+  if(!local&&(!Number.isInteger(move.targetIdx)||move.targetIdx<0||move.targetIdx>=next.planets.length||move.targetIdx===move.planet))return "Destino propio de misión no válido.";
+  if(!move.fleet||typeof move.fleet!=="object")return "Composición de flota no válida.";
+  let total=0;spent[move.planet]=spent[move.planet]||{};
+  for(const [key,value] of Object.entries(move.fleet)){
+   if(!SERVER_COMBAT[key]||!Number.isInteger(value)||Number(value)<0||Number(value)>1e9)return "Composición de flota no válida.";
+   total+=Number(value);spent[move.planet][key]=(spent[move.planet][key]||0)+Number(value);
   }
-  for(const [index,ships] of Object.entries(spent)){
-    const oldPlanet=previous.planets?.[Number(index)],newPlanet=next.planets?.[Number(index)];
-    if(!oldPlanet||!newPlanet)return "Planeta de origen no válido.";
-    for(const [key,amount] of Object.entries(ships)){
-      const removed=(Number(oldPlanet.fleet?.[key])||0)-(Number(newPlanet.fleet?.[key])||0);
-      if(removed<Number(amount))return "El servidor no confirma las naves enviadas al ataque.";
-    }
+  if(total<1)return "No puedes enviar una flota vacía.";
+  if(move.mission==="attack"&&!Object.entries(move.fleet).some(([k,n])=>Number(n)>0&&(SERVER_COMBAT[k]?.a||0)>0))return "Un ataque necesita naves de combate.";
+  if(move.mission==="recycle"&&Number(move.fleet.rc||0)<1)return "El reciclaje requiere al menos un reciclador.";
+  if(move.mission==="spy"&&Number(move.fleet.sp||0)<1)return "El espionaje requiere al menos una sonda.";
+  if(!move.cargo||typeof move.cargo!=="object")return "Carga de flota no válida.";
+  for(const k of ["metal","crystal","deut"]){const n=Number(move.cargo[k]||0);if(!Number.isFinite(n)||n<0)return "Carga de flota no válida.";}
+ }
+ for(const [index,ships] of Object.entries(spent)){
+  const oldPlanet=previous.planets?.[Number(index)],newPlanet=next.planets?.[Number(index)];
+  if(!oldPlanet||!newPlanet)return "Planeta de origen no válido.";
+  for(const [key,amount] of Object.entries(ships)){
+   const removed=(Number(oldPlanet.fleet?.[key])||0)-(Number(newPlanet.fleet?.[key])||0);
+   if(removed<Number(amount))return "El servidor no confirma las naves enviadas en la misión.";
   }
-  return null;
+ }
+ return null;
 }
 
 const savePut: Route = async (request, db) => {
