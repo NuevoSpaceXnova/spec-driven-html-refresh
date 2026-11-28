@@ -434,17 +434,14 @@ function capOfSave(level: number): number {
 }
 function clipSaveResources(data: any): boolean {
   let normalized = false;
-  const first = data.planets[0];
-  for (const k of ["metal","crystal","deut"]) {
-    const storageKey = k === "metal" ? "sm" : k === "crystal" ? "sc" : "tk";
-    const capacity = data.planets.reduce((sum: number, p: any) => sum + (p.moon ? 0 : capOfSave(p.lvl[storageKey])), 0);
-    let total = data.planets.reduce((sum: number, p: any) => sum + p.res[k], 0);
-    if (total > capacity) total = capacity;
-    if (first.res[k] !== total) normalized = true;
-    first.res[k] = total;
-    for (let i = 1; i < data.planets.length; i++) {
-      if (data.planets[i].res[k] !== 0) normalized = true;
-      data.planets[i].res[k] = 0;
+  for (const p of data.planets || []) {
+    for (const k of ["metal","crystal","deut"]) {
+      const storageKey = k === "metal" ? "sm" : k === "crystal" ? "sc" : "tk";
+      const capacity = capOfSave(Number(p.lvl?.[storageKey] || 0));
+      const current = Math.max(0, Number(p.res?.[k]) || 0);
+      const clipped = Math.min(current, capacity);
+      if (clipped !== p.res[k]) normalized = true;
+      p.res[k] = clipped;
     }
   }
   return normalized;
@@ -619,7 +616,7 @@ function validateGrowth(previous: any, next: any, elapsed: number): string {
       const parent = oldPlanets.find((x: any) => x.coords === p.parent && !x.moon);
       if (!parent || ["en","cm","bl","es","cp","ap","lz","io","pl","im","hd","hy","gv"].some(k => p.lvl[k] > (parent.lvl[k] || 0))) return "Investigación de luna no válida.";
     } else {
-      if (p.res.metal !== 0 || p.res.crystal !== 0 || p.res.deut !== 0) return "Una colonia nueva no debe crear recursos independientes del saldo compartido.";
+      if (p.res.metal !== 500 || p.res.crystal !== 300 || p.res.deut !== 0) return "Los recursos iniciales de la colonia no son válidos.";
       if (SAVE_LEVEL_KEYS.some(k => !["mm","mc","sol"].includes(k) && !["en","cm","bl","es","cp","ap","lz","io","pl","im","hd","hy","gv"].includes(k) && p.lvl[k] !== 0)) return "Edificios iniciales de colonia no válidos.";
       if (p.lvl.mm !== 1 || p.lvl.mc !== 1 || p.lvl.sol !== 1) return "Edificios iniciales de colonia no válidos.";
       for (const k of ["en","cm","bl","es","cp","ap","lz","io","pl","im","hd","hy","gv"]) {
@@ -1351,24 +1348,12 @@ const DAY_MS = 86400000;
 function storageCap(level: number): number {
   return 100000 + 50000 * Math.floor(Math.pow(1.6, level));
 }
-function prizeEmpireResourceState(data: any, kind: string): { stock: number; cap: number } {
+function prizePlanetResourceState(planet: any, kind: string): { stock: number; cap: number } {
   const storeKey = PRIZE_STORE_KEY[kind];
-  const planets = Array.isArray(data?.planets) ? data.planets : [];
-  return planets.reduce((total: { stock: number; cap: number }, p: any) => {
-    if (!p?.moon) {
-      total.stock += Number(p?.res?.[kind] || 0);
-      total.cap += storageCap(Number(p?.lvl?.[storeKey] || 0));
-    }
-    return total;
-  }, { stock: 0, cap: 0 });
-}
-function normalizePrizeEmpireResource(data: any, kind: string, total: number): void {
-  const planets = data.planets || [];
-  if (!planets[0]) return;
-  planets[0].res = { ...(planets[0].res || {}), [kind]: total };
-  for (let i = 1; i < planets.length; i++) {
-    if (planets[i].res) planets[i].res[kind] = 0;
-  }
+  return {
+    stock: Number(planet?.res?.[kind] || 0),
+    cap: storageCap(Number(planet?.lvl?.[storeKey] || 0)),
+  };
 }
 
 async function prizeGate(request: Request, db: DB, env: ApiEnv): Promise<{ user: User } | { res: Response }> {
@@ -1446,19 +1431,15 @@ const prizeLookup: Route = async (request, db, env) => {
   const token = await ensureWallet(db, target.id);
   const darkRow = await db.prepare("SELECT dark FROM wallets WHERE user_id = ?").bind(target.id).first<{ dark: number }>();
   const save = await readPrizeSave(db, target.id);
-  let planet: Record<string, unknown> | null = null;
-  if (save && Array.isArray(save.data.planets) && save.data.planets[0]) {
-    const p = save.data.planets[0];
-    planet = {
-      name: p.name,
-      stock: Object.fromEntries(PRIZE_RES_KEYS.map((k) => [k, prizeEmpireResourceState(save.data, k).stock])),
-      storage: Object.fromEntries(PRIZE_RES_KEYS.map((k) => {
-        const level = Number(p.lvl?.[PRIZE_STORE_KEY[k]] || 0);
-        return [k, { level, cap: prizeEmpireResourceState(save.data, k).cap }];
-      })),
-      planetCount: save.data.planets.filter((x: any) => !x.moon).length,
-    };
-  }
+  const planets = save?.data.planets.map((p: any, index: number) => ({
+    index, name: p.name, moon: !!p.moon,
+    stock: Object.fromEntries(PRIZE_RES_KEYS.map(k => [k, prizePlanetResourceState(p, k).stock])),
+    storage: Object.fromEntries(PRIZE_RES_KEYS.map(k => [k, {
+      level: Number(p.lvl?.[PRIZE_STORE_KEY[k]] || 0),
+      cap: prizePlanetResourceState(p, k).cap,
+    }])),
+  })) || [];
+  const planet = planets[0] || null;
   return json({
     account: { email: target.email },
     token,
@@ -1466,7 +1447,7 @@ const prizeLookup: Route = async (request, db, env) => {
     vipUntil: await vipUntilFor(db, target.id),
     hasSave: !!save,
     planet,
-    planets: save?.data.planets.map((p: any, index: number) => ({ index, name: p.name, moon: !!p.moon })) || [],
+    planets,
     enabled: await prizesEnabled(db),
   });
 };
@@ -1488,13 +1469,14 @@ const prizeGrant: Route = async (request, db, env) => {
   if (PRIZE_RES_KEYS.includes(kind)) {
     const save = await readPrizeSave(db, target.id);
     if (!save) return json({ error: "La cuenta todavía no tiene partida: el jugador debe entrar al juego una vez." }, 409);
-    const planet = save.data.planets?.[0];
-    if (!planet) return json({ error: "La partida no tiene planeta." }, 409);
-    const empire = prizeEmpireResourceState(save.data, kind);
-    if (empire.stock + amount > empire.cap) {
-      return json({ error: `Supera la capacidad global de almacenamiento. Lo máximo que puedes dar ahora es ${Math.max(0, empire.cap - empire.stock)}.` }, 409);
+    const planetIndex = Number.isInteger(body?.planetIndex) ? Number(body.planetIndex) : 0;
+    const planet = save.data.planets?.[planetIndex];
+    if (!planet) return json({ error: "No existe ese planeta." }, 404);
+    const local = prizePlanetResourceState(planet, kind);
+    if (local.stock + amount > local.cap) {
+      return json({ error: `Supera la capacidad del almacén de este planeta. Lo máximo que puedes dar ahora es ${Math.max(0, local.cap - local.stock)}.` }, 409);
     }
-    normalizePrizeEmpireResource(save.data, kind, empire.stock + amount);
+    planet.res[kind] = local.stock + amount;
     if (!(await writePrizeSaveAndLog(db, target.id, save.data, save.version, kind, amount, note, user.email))) {
       return json({ error: "La partida del jugador cambió al mismo tiempo. Inténtalo de nuevo." }, 409);
     }
@@ -1526,13 +1508,14 @@ const prizeStorage: Route = async (request, db, env) => {
   if (!Number.isInteger(level) || level < 0 || level > PRIZE_MAX_LEVEL) return json({ error: "Nivel no válido" }, 400);
   const save = await readPrizeSave(db, target.id);
   if (!save) return json({ error: "La cuenta todavía no tiene partida: el jugador debe entrar al juego una vez." }, 409);
-  const planet = save.data.planets?.[0];
-  if (!planet) return json({ error: "La partida no tiene planeta." }, 409);
-  const before = prizeEmpireResourceState(save.data, kind);
+  const planetIndex = Number.isInteger(body?.planetIndex) ? Number(body.planetIndex) : 0;
+  const planet = save.data.planets?.[planetIndex];
+  if (!planet) return json({ error: "No existe ese planeta." }, 404);
+  const before = prizePlanetResourceState(planet, kind);
   planet.lvl = { ...(planet.lvl || {}), [PRIZE_STORE_KEY[kind]]: level };
-  const after = prizeEmpireResourceState(save.data, kind);
+  const after = prizePlanetResourceState(planet, kind);
   const clipped = before.stock > after.cap;
-  normalizePrizeEmpireResource(save.data, kind, Math.min(before.stock, after.cap));
+  planet.res[kind] = Math.min(before.stock, after.cap);
   const cap = after.cap;
   if (!(await writePrizeSaveAndLog(db, target.id, save.data, save.version, "almacen:" + kind, level, note, gate.user.email))) {
     return json({ error: "La partida del jugador cambió al mismo tiempo. Inténtalo de nuevo." }, 409);
