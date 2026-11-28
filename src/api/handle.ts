@@ -2306,7 +2306,7 @@ function serverProductionRates(data:any,p:any,elapsed:number,endAtMs:number,vipU
  const consumption=10*pw(Number(l.mm)||0)*pct("mm")+10*pw(Number(l.mc)||0)*pct("mc")+20*pw(Number(l.ds)||0)*pct("ds");
  const eff=consumption>energy&&consumption>0?energy/consumption:1;
  const alliance=(data.alliance?0.1:0)+(data.empireClass==="collector"?0.1:0)+.15*geo;
- const vipStart=endAtMs-elapsed*1000,vipActive=Math.max(0,Math.min(elapsed,((Number(data.vipUntil)||0)-vipStart)/1000))/Math.max(1,elapsed);
+ const vipStart=endAtMs-elapsed*1000,vipActive=Math.max(0,Math.min(elapsed,(vipUntilMs-vipStart)/1000))/Math.max(1,elapsed);
  const vip=1+.5*vipActive;
  return {metal:3*(30+30*pw(Number(l.mm)||0))*eff*(1+alliance)*pct("mm")*vip*elapsed/3600,
  crystal:3*(15+20*pw(Number(l.mc)||0))*eff*(1+alliance)*pct("mc")*vip*elapsed/3600,
