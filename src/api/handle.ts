@@ -2097,6 +2097,7 @@ const fleetHostileResolve:Route=async(request,db)=>{
   if(index<0)return json({error:"La flota hostil ya no está activa."},409);
   const move=moves[index],currentMs=Date.now();
   if(Number(move.endAt)>currentMs)return json({error:"La flota hostil todavía está en camino."},425);
+  if(saved.data.vacation){moves.splice(index,1);saved.data.moves=moves;if(!(await writePrizeSave(db,user.id,saved.data,saved.version)))return json({error:"Conflicto al procesar la protección de vacaciones."},409);return json({ok:true,vacation:true,data:JSON.stringify(saved.data),version:saved.version+1});}
   const planet=saved.data.planets?.[0];if(!planet)return json({error:"No se encontró el planeta principal."},409);
   const att:any={},def:any={};
   for(const [k,n] of Object.entries(move.fleet||{})){if(!SERVER_COMBAT[k]||!Number.isInteger(n)||Number(n)<0||Number(n)>1e9)return json({error:"Flota hostil no válida."},409);if(Number(n)>0)att[k]=Number(n);}
