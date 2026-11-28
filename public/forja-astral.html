@@ -1259,11 +1259,18 @@ async function expeditionStart(target, speed){
 }
 async function expeditionRoll(expeditionId){
   const r = await fetch('/api/expedition/roll', {method:'POST', credentials:'same-origin', headers:{'Content-Type':'application/json'}, body:JSON.stringify({action:'claim', expeditionId})}).catch(() => null);
-  const d = r && r.ok ? await r.json().catch(() => null) : null;
-  if (!d) return {failed:true, status: r ? r.status : 0};
-  if (typeof d.balance === 'number') state.res.token = d.balance;
-  if (typeof d.darkBalance === 'number') state.dark = d.darkBalance;
-  return {token: d.token || 0, dark: d.dark || 0, failed:false};
+  const d = r ? await r.json().catch(() => ({})) : {};
+  if (!r || !r.ok) return {failed:true,status:r?r.status:0,error:d.error};
+  if (typeof d.balance === 'number') state.res.token=d.balance;
+  if (typeof d.darkBalance === 'number') state.dark=d.darkBalance;
+  if (d.data){
+    localStorage.setItem(SAVE_KEY,d.data);
+    localStorage.setItem(cloudVerKey(),String(d.version));
+    cloudLast=d.data;
+    loadGame(d.data);
+  }
+  await walletPull();
+  return {failed:false,result:d.result||{},data:d.data};
 }
 async function expeditionAction(action, expeditionId){
   const r = await fetch('/api/expedition/roll', {method:'POST', credentials:'same-origin', headers:{'Content-Type':'application/json'}, body:JSON.stringify({action, expeditionId})}).catch(() => null);
@@ -1945,51 +1952,29 @@ async function launchExpedition(){
 
 // Cuando la flota regresa: reclama el resultado en el servidor y aplica el hallazgo.
 async function resolveFlight(f){
-  const hall = await expeditionRoll(f.id);
-  if (hall.failed && [0, 425, 429].includes(hall.status) || (hall.failed && hall.status >= 500)) return false;   // reintentar luego
-  state.expFlights = state.expFlights.filter(x => x.id !== f.id);
-  if (hall.failed){
-    EXP_SHIPS.forEach(k => { state.fleet[k] = (state.fleet[k] || 0) + f.sel[k]; });
-    pushLog('warn', 'La expedición no se pudo reclamar. Las naves regresaron.');
-    renderLog(); refresh();
-    return true;
+  const hall=await expeditionRoll(f.id);
+  if(hall.failed){
+    if([0,425,429].includes(hall.status)||hall.status>=500) return false;
+    setStatus(hall.error||"No se pudo reclamar la expedición.",true);
+    return false;
   }
-  const L = f.L, total = f.total, sel = f.sel;
-  const w = {res:35 + 2 * L, ship:10 + L, event:Math.max(10, 35 - 3 * L)};
-  let roll = Math.random() * (w.res + w.ship + w.event);
-  let outcome = 'event';
-  for (const key of ['res','ship','event']){
-    roll -= w[key];
-    if (roll < 0){ outcome = key; break; }
-  }
-  const found = {metal:0, crystal:0, deut:0, ships:0};
-  if (outcome === 'res'){
-    const r = RES[Math.floor(Math.random() * RES.length)];
-    const amount = Math.floor((2000 + Math.random() * 8000) * (1 + 0.1 * L) * (1 + total / 50) * expMult());
-    addRes(r, amount);
-    found[r] = amount;
-    pushLog('ok', 'Hallazgo: +' + fmt(amount) + ' de ' + RES_NAME[r] + ' en un asteroide a la deriva.');
-  } else if (outcome === 'ship'){
-    const k = Math.random() < 0.5 ? 'nc' : 'cz';
-    state.fleet[k] = (state.fleet[k] || 0) + 1;
-    found.ships = 1;
-    pushLog('ok', 'Hallazgo: una ' + SHIPS[k].name + ' abandonada se une a tu hangar.');
-  } else if (Math.random() < 0.5){
-    let left = Math.max(1, Math.round(total * 0.2));
-    EXP_SHIPS.forEach(k => { const take = Math.min(sel[k], left); sel[k] -= take; left -= take; });
-    pushLog('bad', 'Piratas: emboscada en el Espacio Profundo. Se perdieron naves enviadas.');
-  } else {
-    pushLog('warn', 'Anomalía espacial: sin hallazgos. Las naves regresan intactas.');
-  }
-  EXP_SHIPS.forEach(k => { state.fleet[k] = (state.fleet[k] || 0) + sel[k]; });   // regresan al hangar
-  if (hall.token > 0) pushLog('ok', 'Hallazgo: +' + fmt(hall.token) + ' TOKEN de la reserva.');
-  if (hall.dark > 0) pushLog('ok', 'Hallazgo: +' + fmt(hall.dark) + ' de materia oscura de la reserva.');
-  pushLog(found.metal + found.crystal + found.deut + found.ships + hall.token + hall.dark > 0 ? 'ok' : 'warn',
-    'Resultado: Metal ' + fmt(found.metal) + ' · Cristal ' + fmt(found.crystal) + ' · Deuterio ' + fmt(found.deut) +
-    ' · Naves ' + fmt(found.ships) + ' · TOKEN ' + fmt(hall.token) + ' · Materia oscura ' + fmt(hall.dark));
-  bumpMission('expe', 1);
-  renderLog();
-  refresh();
+  const result=hall.result||{}, found=result.found||{}, lost=result.lost||{};
+  const names={metal:"Metal",crystal:"Cristal",deut:"Deuterio"};
+  if(result.event==="resources"){
+    const kind=["metal","crystal","deut"].find(k=>(found[k]||0)>0);
+    if(kind) pushLog("ok","Hallazgo: +"+fmt(found[kind])+" de "+names[kind]+ " en un asteroide a la deriva.");
+    else pushLog("warn","Hallazgo de recursos, pero el almacén estaba lleno.");
+  } else if(result.event==="ship") pushLog("ok","Hallazgo: una nave abandonada se une a tu hangar.");
+  else if(result.event==="pirates") pushLog("bad","Piratas: emboscada en el Espacio Profundo. Se perdieron naves enviadas.");
+  else pushLog("warn","Anomalía espacial: sin hallazgos. Las naves regresan intactas.");
+  if(found.token>0) pushLog("ok","Hallazgo: +"+fmt(found.token)+" TOKEN de la reserva.");
+  if(found.dark>0) pushLog("ok","Hallazgo: +"+fmt(found.dark)+" de materia oscura de la reserva.");
+  pushLog("ok","Resultado del servidor: Metal "+fmt(found.metal||0)+" · Cristal "+fmt(found.crystal||0)+" · Deuterio "+fmt(found.deut||0)+" · Naves "+fmt(found.ships||0)+" · TOKEN "+fmt(found.token||0)+" · Materia oscura "+fmt(found.dark||0));
+  bumpMission("expe",1);
+  saveGame();
+  await pushCloud();
+  renderLog(); refresh();
+  setStatus("Expedición resuelta por el servidor. Naves y recompensas sincronizadas.");
   return true;
 }
 let checkingExpeditions = false;
