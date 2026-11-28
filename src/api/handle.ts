@@ -942,7 +942,7 @@ function validateServerOwnedActions(previous:any,next:any):string|null{
   if(!move.fleet||typeof move.fleet!=="object")return "Composición de flota no válida.";
   let total=0,capacity=0,sumFuel=0;spent[move.planet]=spent[move.planet]||{};
   for(const [key,value] of Object.entries(move.fleet)){
-   if(!SERVER_COMBAT[key]||!Number.isInteger(value)||Number(value)<0||Number(value)>1e9)return "Composición de flota no válida.";
+   if(!SERVER_COMBAT[key]||!(key in fuel)||!Number.isInteger(value)||Number(value)<0||Number(value)>1e9)return "Composición de flota no válida.";
    total+=Number(value);capacity+=Number(value)*Number(SERVER_COMBAT[key].cargo||0);sumFuel+=Number(value)*(fuel[key]||0);spent[move.planet][key]=(spent[move.planet][key]||0)+Number(value);
   }
   if(total<1)return "No puedes enviar una flota vacía.";
@@ -954,7 +954,7 @@ function validateServerOwnedActions(previous:any,next:any):string|null{
   if(!move.cargo||typeof move.cargo!=="object")return "Carga de flota no válida.";
   const cargo={metal:0,crystal:0,deut:0};for(const k of ["metal","crystal","deut"]){const n=Number(move.cargo[k]||0);if(!Number.isFinite(n)||n<0)return "Carga de flota no válida.";cargo[k as keyof typeof cargo]=n;}
   if(cargo.metal+cargo.crystal+cargo.deut>capacity)return "La carga supera la capacidad real de la flota.";
-  const tech=Math.max(0,...(previous.planets||[]).filter((p:any)=>!p.moon).map((p:any)=>Math.max(Number(p.lvl?.im)||0,Number(p.lvl?.hd)||0))),red=Math.max(.2,1-.05*tech),burn=Math.ceil(sumFuel*red*(1+distance/100));
+  const worlds=(previous.planets||[]).filter((p:any)=>!p.moon),im=Math.max(0,...worlds.map((p:any)=>Number(p.lvl?.im)||0)),hd=Math.max(0,...worlds.map((p:any)=>Number(p.lvl?.hd)||0)),red=Math.max(.2,1-.05*(im+hd)),burn=Math.ceil(sumFuel*red*(1+distance/100));
   resourceSpend[move.planet]=resourceSpend[move.planet]||{metal:0,crystal:0,deut:0};
   resourceSpend[move.planet].metal+=cargo.metal;resourceSpend[move.planet].crystal+=cargo.crystal;resourceSpend[move.planet].deut+=cargo.deut+burn;
  }
