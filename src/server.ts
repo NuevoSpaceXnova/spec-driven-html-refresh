@@ -2,7 +2,7 @@ import "./lib/error-capture";
 
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
-import { handleApi } from "./api/handle";
+import { handleApi, processScheduledGameEvents } from "./api/handle";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -61,6 +61,10 @@ async function getWorkerEnv(env: unknown): Promise<unknown> {
 // CompressionStream) or set content-encoding here or in a server route: the body gets encoded
 // twice and renders garbled.
 export default {
+  async scheduled(_controller: unknown, env: unknown, ctx: { waitUntil?: (promise: Promise<unknown>) => void }) {
+    const task = processScheduledGameEvents((await getWorkerEnv(env)) as Parameters<typeof processScheduledGameEvents>[0]);
+    if (ctx?.waitUntil) ctx.waitUntil(task); else await task;
+  },
   async fetch(request: Request, env: unknown, ctx: unknown) {
     try {
       const api = await handleApi(request, (await getWorkerEnv(env)) as Parameters<typeof handleApi>[1]);
