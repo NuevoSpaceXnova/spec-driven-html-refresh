@@ -1918,7 +1918,7 @@ const fleetResolve:Route=async(request,db)=>{
   move.cargo=loot;home();
   if(instant){
     origin.fleet=origin.fleet||{};
-    for(const k of Object.keys(origin.fleet))if(SAVE_UNIT_KEYS.includes(k))origin.fleet[k]=0;
+    for(const k of ["nc","ng","cz","ch","cr","bt","ac","bm","de","dr","rc","sp","co"])origin.fleet[k]=0;
     for(const [k,n] of Object.entries(move.fleet))origin.fleet[k]=(origin.fleet[k]||0)+Number(n);
     for(const k of ["metal","crystal","deut"]){const store=k==="metal"?"sm":k==="crystal"?"sc":"tk";origin.res[k]=Math.min(capOfSave(Number(origin.lvl?.[store]||0)),(Number(origin.res?.[k])||0)+(loot as any)[k]);}
   } else {
