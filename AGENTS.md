@@ -180,3 +180,12 @@ Todas las actividades con duración deben seguir el reloj real del servidor y co
 - Los cambios temporales deben ser idempotentes, protegidos contra concurrencia y contra reenvíos. Nunca aceptar duraciones, resultados, combustible o costes calculados únicamente por el cliente.
 - Antes de cambiar el motor, probar el cierre del navegador y la reentrada, finalización offline, aceleración con/sin saldo, recarga, concurrencia y manipulación del reloj del cliente.
 - Si se modifica el esquema D1, entregar la migración SQL exacta y verificarla. La implementación del motor actual usa las tablas D1 existentes y no requiere una migración adicional.
+
+
+### Reglas de implementación temporal adicionales
+
+- Los segundos de construcción, investigación, fabricación y vuelo son segundos reales. No aplicar multiplicadores de x3 ni mezclar `simSec`, Unix seconds y milisegundos.
+- El reloj de D1 para cada cola es autoritativo; los campos `start`/`end` que viajan en el JSON solo sirven para presentar contadores y deben normalizarse desde el ledger de servidor.
+- Los ataques iniciados desde la galaxia deben abrir el formulario de flota y crear una misión con duración validada. No debe existir una ruta de combate instantáneo que evite el tiempo de vuelo o la materia oscura.
+- La aceleración de una misión que ya venció no debe cobrar materia oscura; el servidor resuelve primero el evento vencido.
+- Los contadores deben mostrar `HH:MM:SS` y, para duraciones superiores a 24 horas, días más `HH:MM:SS`.
