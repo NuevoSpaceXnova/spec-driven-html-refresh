@@ -2297,7 +2297,7 @@ function timedOfficerFraction(data:any,key:string,elapsed:number):number{
  const value=data.officers?.[key];if(typeof value!=="number")return value===true?1:0;
  const remaining=Math.max(0,Number(value)-(Number(data.simSec)||0));return elapsed>0?Math.max(0,Math.min(1,remaining/elapsed)):0;
 }
-function serverProductionRates(data:any,p:any,elapsed:number,endAtMs=Date.now()):{metal:number;crystal:number;deut:number}{
+function serverProductionRates(data:any,p:any,elapsed:number,endAtMs:number,vipUntilMs:number):{metal:number;crystal:number;deut:number}{
  if(p.moon||data.vacation||elapsed<=0)return {metal:0,crystal:0,deut:0};
  const l=p.lvl||{},f=p.fleet||{},prod=data.prod||{},pct=(k:string)=>Math.max(0,Math.min(100,Number(prod[k]??100)))/100,pw=(n:number)=>Math.max(0,n)*Math.pow(1.1,Math.max(0,n));
  const eng=timedOfficerFraction(data,"eng",elapsed),geo=timedOfficerFraction(data,"geo",elapsed);
@@ -2316,15 +2316,15 @@ async function timedClocks(db:DB,userId:string):Promise<Map<string,number>>{
  const r=await db.prepare("SELECT queue_key,started_at FROM save_queue_checks WHERE user_id=? AND queue_key NOT IN ('clock','sched')").bind(userId).all<{queue_key:string;started_at:number}>();
  return new Map((r.results||[]).map(x=>[x.queue_key,Number(x.started_at)] as [string,number]));
 }
-function produceServerSegment(data:any,elapsed:number,endAtSec:number):void{
+function produceServerSegment(data:any,elapsed:number,endAtSec:number,vipUntilMs:number):void{
  if(elapsed<=0)return;let mined=0;
- for(const p of data.planets||[]){const rates=serverProductionRates(data,p,elapsed,endAtSec*1000);
+ for(const p of data.planets||[]){const rates=serverProductionRates(data,p,elapsed,endAtSec*1000,vipUntilMs);
   for(const k of ["metal","crystal","deut"]){const sk=k==="metal"?"sm":k==="crystal"?"sc":"tk",cap=capOfSave(Number(p.lvl?.[sk]||0)),cur=Math.max(0,Number(p.res?.[k])||0),delta=Number(rates[k as keyof typeof rates])||0;p.res[k]=delta<0?Math.max(0,cur+delta):Math.min(cap,cur+delta);}
   mined+=rates.metal+rates.crystal+Math.max(0,rates.deut);
  }
  data.stats=data.stats||{wins:0,mined:0};data.stats.mined=(Number(data.stats.mined)||0)+mined;data.simSec=(Number(data.simSec)||0)+elapsed;
 }
-function advanceTimedQueuesChronologically(data:any,clocks:Map<string,number>,fromSec:number,toSec:number):boolean{
+function advanceTimedQueuesChronologically(data:any,clocks:Map<string,number>,fromSec:number,toSec:number,vipUntilMs:number):boolean{
  let cursor=fromSec,changed=false,guard=0;
  while(guard++<5000){
   const candidates:{kind:"build"|"ship"|"research";planet:number;key:string;due:number}[]=[];
@@ -2338,7 +2338,7 @@ function advanceTimedQueuesChronologically(data:any,clocks:Map<string,number>,fr
   const next=candidates.sort((a,b)=>a.due-b.due)[0];
   if(!next||next.due>toSec)break;
   const eventAt=Math.max(cursor,next.due);
-  if(eventAt>cursor){produceServerSegment(data,eventAt-cursor,eventAt);cursor=eventAt;}
+  if(eventAt>cursor){produceServerSegment(data,eventAt-cursor,eventAt,vipUntilMs);cursor=eventAt;}
   if(next.kind==="build"){
    const p=data.planets[next.planet],id=p.queue.id;p.lvl[id]=(Number(p.lvl[id])||0)+1;p.queue=(p.queueExtra||[]).shift()||null;
    if(p.queue)clocks.set(next.key,eventAt);else{clocks.delete(next.key);delete p.queueExtra;}
@@ -2351,12 +2351,12 @@ function advanceTimedQueuesChronologically(data:any,clocks:Map<string,number>,fr
   }
   changed=true;
  }
- if(toSec>cursor)produceServerSegment(data,toSec-cursor,toSec);
+ if(toSec>cursor)produceServerSegment(data,toSec-cursor,toSec,vipUntilMs);
  return changed;
 }
 async function normalizeTimedQueueDisplay(db:DB,userId:string,data:any,at:number,provided?:Map<string,number>):Promise<void>{
- let clocks=provided;
- if(!clocks){const rows=await db.prepare("SELECT queue_key,started_at FROM save_queue_checks WHERE user_id=? AND queue_key NOT IN ('clock','sched')").bind(userId).all<{queue_key:string;started_at:number}>();clocks=new Map((rows.results||[]).map(x=>[x.queue_key,Number(x.started_at)] as [string,number]));}
+ let clocks:Map<string,number>;
+ if(provided)clocks=provided;else{const rows=await db.prepare("SELECT queue_key,started_at FROM save_queue_checks WHERE user_id=? AND queue_key NOT IN ('clock','sched')").bind(userId).all<{queue_key:string;started_at:number}>();clocks=new Map((rows.results||[]).map(x=>[x.queue_key,Number(x.started_at)] as [string,number]));}
  const sim=Number(data.simSec)||0;
  for(let i=0;i<(data.planets||[]).length;i++){
   const p=data.planets[i];let cursor=sim;
@@ -2385,7 +2385,8 @@ async function processUserTimedState(db:DB,userId:string,at:number,force:boolean
  }
  const firstResearch=data.resQueue?.[0];if(firstResearch){const start=clocks.get(researchQueueKey(firstResearch.id,firstResearch.target));if(start!=null&&start+researchSeconds(firstResearch.id,firstResearch.target)<=at)dueQueue=true;}
  if(!force&&!dueQueue&&!exp&&!moveDue)return false;
- const queueChanged=advanceTimedQueuesChronologically(data,clocks,fromSec,at);
+ const vipUntilMs=await vipUntilFor(db,userId);
+ advanceTimedQueuesChronologically(data,clocks,fromSec,at,vipUntilMs);
  await normalizeTimedQueueDisplay(db,userId,data,at,clocks);
  const upd=await db.prepare("UPDATE saves SET data=?,version=version+1,updated_at=? WHERE user_id=? AND version=?").bind(JSON.stringify(data),at,userId,row.version).run();
  if(!upd.meta?.changes)return false;
