@@ -927,42 +927,42 @@ const saveGet: Route = async (request, db) => {
   } catch { return json({ data: null, version: row.version }); }
 };
 function validateServerOwnedActions(previous:any,next:any):string|null{
- const managed=["attack","recycle","transport","deploy","spy"];
- const oldMoves=Array.isArray(previous.moves)?previous.moves:[],newMoves=Array.isArray(next.moves)?next.moves:[];
+ const managed=["attack","recycle","transport","deploy","spy"],fuel:Record<string,number>={nc:10,ng:50,cz:20,ch:50,cr:100,bt:250,ac:300,bm:500,de:1000,dr:10000,rc:50,sp:1,co:100},oldMoves=Array.isArray(previous.moves)?previous.moves:[],newMoves=Array.isArray(next.moves)?next.moves:[];
  const newById=new Map(newMoves.filter((m:any)=>m&&typeof m.id==="string").map((m:any)=>[m.id,m]));
- for(const old of oldMoves){
-  if(old?.owner==="own"&&managed.includes(String(old?.mission))){
-   const current=newById.get(old.id);
-   if(!current||JSON.stringify(current)!==JSON.stringify(old))return "Las misiones activas solo pueden resolverse, acelerar o cancelar desde el servidor.";
-  }
- }
- const oldIds=new Set(oldMoves.map((m:any)=>m?.id)),spent:Record<number,Record<string,number>>={};
+ for(const old of oldMoves)if(old?.owner==="own"&&managed.includes(String(old?.mission))){const current=newById.get(old.id);if(!current||JSON.stringify(current)!==JSON.stringify(old))return "Las misiones activas solo pueden resolverse, acelerar o cancelar desde el servidor.";}
+ const oldIds=new Set(oldMoves.map((m:any)=>m?.id)),spent:Record<number,Record<string,number>>={},resourceSpend:Record<number,{metal:number;crystal:number;deut:number}>={};
  for(const move of newMoves){
   if(!move||move.owner!=="own"||!managed.includes(String(move.mission))||oldIds.has(move.id))continue;
-  if(move.phase!=="out"||!Number.isInteger(move.planet)||move.planet<0||move.planet>=next.planets.length||!Number.isFinite(move.startAt)||!Number.isFinite(move.endAt)||move.endAt<=Date.now()||move.startAt>Date.now()+30000)return "Orden de flota no válida.";
-  const local=["attack","recycle","spy"].includes(move.mission);
-  if(local&&!/^\d+:\d+:\d+$/.test(String(move.target||"")))return "Coordenadas de misión no válidas.";
+  const nowMs=Date.now();
+  if(move.phase!=="out"||!Number.isInteger(move.planet)||move.planet<0||move.planet>=next.planets.length||!Number.isFinite(move.startAt)||!Number.isFinite(move.endAt)||move.endAt<=nowMs||move.startAt>nowMs+30000)return "Orden de flota no válida.";
+  const local=["attack","recycle","spy"].includes(move.mission),origin=previous.planets?.[move.planet];
+  const from=parseCoords(origin?.coords),to=local?parseCoords(move.target):parseCoords(next.planets?.[move.targetIdx]?.coords);
+  if(!from||!to)return "Coordenadas de misión no válidas.";
   if(!local&&(!Number.isInteger(move.targetIdx)||move.targetIdx<0||move.targetIdx>=next.planets.length||move.targetIdx===move.planet))return "Destino propio de misión no válido.";
   if(!move.fleet||typeof move.fleet!=="object")return "Composición de flota no válida.";
-  let total=0;spent[move.planet]=spent[move.planet]||{};
+  let total=0,capacity=0,sumFuel=0;spent[move.planet]=spent[move.planet]||{};
   for(const [key,value] of Object.entries(move.fleet)){
    if(!SERVER_COMBAT[key]||!Number.isInteger(value)||Number(value)<0||Number(value)>1e9)return "Composición de flota no válida.";
-   total+=Number(value);spent[move.planet][key]=(spent[move.planet][key]||0)+Number(value);
+   total+=Number(value);capacity+=Number(value)*Number(SERVER_COMBAT[key].cargo||0);sumFuel+=Number(value)*(fuel[key]||0);spent[move.planet][key]=(spent[move.planet][key]||0)+Number(value);
   }
   if(total<1)return "No puedes enviar una flota vacía.";
   if(move.mission==="attack"&&!Object.entries(move.fleet).some(([k,n])=>Number(n)>0&&(SERVER_COMBAT[k]?.a||0)>0))return "Un ataque necesita naves de combate.";
   if(move.mission==="recycle"&&Number(move.fleet.rc||0)<1)return "El reciclaje requiere al menos un reciclador.";
   if(move.mission==="spy"&&Number(move.fleet.sp||0)<1)return "El espionaje requiere al menos una sonda.";
+  const distance=Math.abs(from.g-to.g)*15+Math.abs(from.s-to.s)*.5+Math.abs(from.p-to.p)*2,expected=Math.round(20+distance),duration=(Number(move.endAt)-Number(move.startAt))/1000;
+  if(Math.abs(duration-expected)>5||Math.abs(Number(move.back)-expected)>5)return "El tiempo de vuelo no coincide con la distancia calculada por el servidor.";
   if(!move.cargo||typeof move.cargo!=="object")return "Carga de flota no válida.";
-  for(const k of ["metal","crystal","deut"]){const n=Number(move.cargo[k]||0);if(!Number.isFinite(n)||n<0)return "Carga de flota no válida.";}
+  const cargo={metal:0,crystal:0,deut:0};for(const k of ["metal","crystal","deut"]){const n=Number(move.cargo[k]||0);if(!Number.isFinite(n)||n<0)return "Carga de flota no válida.";cargo[k as keyof typeof cargo]=n;}
+  if(cargo.metal+cargo.crystal+cargo.deut>capacity)return "La carga supera la capacidad real de la flota.";
+  const tech=Math.max(0,...(previous.planets||[]).filter((p:any)=>!p.moon).map((p:any)=>Math.max(Number(p.lvl?.im)||0,Number(p.lvl?.hd)||0))),red=Math.max(.2,1-.05*tech),burn=Math.ceil(sumFuel*red*(1+distance/100));
+  resourceSpend[move.planet]=resourceSpend[move.planet]||{metal:0,crystal:0,deut:0};
+  resourceSpend[move.planet].metal+=cargo.metal;resourceSpend[move.planet].crystal+=cargo.crystal;resourceSpend[move.planet].deut+=cargo.deut+burn;
  }
  for(const [index,ships] of Object.entries(spent)){
-  const oldPlanet=previous.planets?.[Number(index)],newPlanet=next.planets?.[Number(index)];
-  if(!oldPlanet||!newPlanet)return "Planeta de origen no válido.";
-  for(const [key,amount] of Object.entries(ships)){
-   const removed=(Number(oldPlanet.fleet?.[key])||0)-(Number(newPlanet.fleet?.[key])||0);
-   if(removed<Number(amount))return "El servidor no confirma las naves enviadas en la misión.";
-  }
+  const oldPlanet=previous.planets?.[Number(index)],newPlanet=next.planets?.[Number(index)];if(!oldPlanet||!newPlanet)return "Planeta de origen no válido.";
+  for(const [key,amount] of Object.entries(ships)){const removed=(Number(oldPlanet.fleet?.[key])||0)-(Number(newPlanet.fleet?.[key])||0);if(removed<Number(amount))return "El servidor no confirma las naves enviadas en la misión.";}
+  const costs=resourceSpend[Number(index)]||{metal:0,crystal:0,deut:0};
+  for(const k of ["metal","crystal","deut"]){const removed=(Number(oldPlanet.res?.[k])||0)-(Number(newPlanet.res?.[k])||0);if(removed+1<costs[k as keyof typeof costs])return "El servidor no confirma la carga y el combustible descontados de la flota.";}
  }
  return null;
 }
