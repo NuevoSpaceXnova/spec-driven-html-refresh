@@ -3867,7 +3867,7 @@ async function accelerateAttack(id){
   if (!m || m.owner !== 'own' || m.mission !== 'attack' || m.phase !== 'out') return;
   if (!(await walletDarkSpend(1, 'Aceleración de ataque'))) return;
   m.endAt = Date.now(); m.startAt = Math.min(m.startAt, m.endAt - 1);
-  saveGame(); await pushCloud(); checkMoves(); renderMoves(); refresh();
+  saveGame(); await pushCloud(); checkMoves(); saveGame(); await pushCloud(); renderMoves(); refresh();
   setStatus('Ataque acelerado: la flota llegó al objetivo.');
 }
 function renderMoves(){
