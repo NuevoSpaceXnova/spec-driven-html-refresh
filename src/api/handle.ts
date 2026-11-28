@@ -2150,6 +2150,32 @@ const fleetReturn:Route=async(request,db)=>{
   return json({ok:true,data:JSON.stringify(saved.data),version:saved.version+1});
 };
 
+
+const fleetMissionResolve:Route=async(request,db)=>{
+ const user=await currentUser(request,db);if(!user)return json({error:"No autorizado"},401);
+ const body=await readJson(request),moveId=String(body?.moveId||"");if(!moveId||moveId.length>128)return json({error:"Movimiento no válido."},400);
+ const saved=await readPrizeSave(db,user.id);if(!saved)return json({error:"No se encontró la partida."},404);
+ const moves=Array.isArray(saved.data.moves)?saved.data.moves:[],index=moves.findIndex((m:any)=>m&&m.id===moveId&&m.owner==="own"&&m.phase==="out");
+ if(index<0)return json({error:"La misión ya no está activa."},409);
+ const move=moves[index],currentMs=Date.now();if(Number(move.endAt)>currentMs)return json({error:"La flota todavía está en camino."},425);
+ const origin=saved.data.planets?.[Number(move.planet)];if(!origin)return json({error:"No se encontró el planeta de origen."},409);
+ if(move.mission==="transport"){
+  const target=saved.data.planets?.[Number(move.targetIdx)];if(!target||target===origin)return json({error:"Destino de transporte no válido."},409);
+  for(const k of ["metal","crystal","deut"]){const amount=Number(move.cargo?.[k]||0);if(!Number.isFinite(amount)||amount<0)return json({error:"Carga de transporte no válida."},409);const store=k==="metal"?"sm":k==="crystal"?"sc":"tk";target.res[k]=Math.min(capOfSave(Number(target.lvl?.[store])||0),(Number(target.res?.[k])||0)+amount);}
+  move.cargo={};move.phase="back";move.endAt=currentMs+Math.max(20,Math.min(86400,Number(move.back)||20))*1000;moves[index]=move;saved.data.moves=moves;
+ }else if(move.mission==="deploy"){
+  const target=saved.data.planets?.[Number(move.targetIdx)];if(!target||target===origin)return json({error:"Destino de despliegue no válido."},409);
+  for(const [key,n] of Object.entries(move.fleet||{})){if(!SAVE_UNIT_KEYS.includes(key)||!Number.isInteger(n)||Number(n)<0)return json({error:"Flota de despliegue no válida."},409);target.fleet[key]=(Number(target.fleet[key])||0)+Number(n);}
+  moves.splice(index,1);saved.data.moves=moves;
+ }else if(move.mission==="spy"){
+  const target=serverPlanet(String(move.target||""));if(!target)return json({error:"Coordenadas de espionaje no válidas."},409);
+  const probes=Number(move.fleet?.sp)||0;if(!Number.isInteger(probes)||probes<1)return json({error:"La misión no contiene sondas."},409);
+  move.fleet={...move.fleet,sp:probes-1};if(move.fleet.sp<=0)delete move.fleet.sp;move.cargo={};move.phase="back";move.endAt=currentMs+Math.max(20,Math.min(86400,Number(move.back)||20))*1000;moves[index]=move;saved.data.moves=moves;
+  if(target.occupied){saved.data.inbox=Array.isArray(saved.data.inbox)?saved.data.inbox:[];saved.data.inbox.unshift({id:crypto.randomUUID(),kind:"spy",title:"Espionaje · "+target.name+" ("+target.id+")",t:Number(saved.data.simSec)||0,data:{target:target.id,owner:target.owner,alliance:target.alli,resources:target.res,fleet:target.fleet,defense:target.defense}});saved.data.inbox=saved.data.inbox.slice(0,100);}
+ }else return json({error:"Tipo de misión no admitido por el servidor."},409);
+ if(!(await writePrizeSave(db,user.id,saved.data,saved.version)))return json({error:"Conflicto al guardar el resultado de la misión."},409);
+ return json({ok:true,data:JSON.stringify(saved.data),version:saved.version+1,mission:move.mission,phase:move.phase||"complete"});
+};
 const fleetAction: Route = async (request, db) => {
   const user = await currentUser(request, db);
   if (!user) return json({error:"No autorizado"},401);
@@ -2173,7 +2199,9 @@ const fleetAction: Route = async (request, db) => {
     if(!(await writePrizeSave(db,user.id,saved.data,saved.version))){const refunded=await creditDark(db,user.id,1,"Reembolso por conflicto al acelerar ataque");return json({error:"No se pudo guardar la aceleración. La materia oscura fue devuelta.",dark:refunded},409);}
     await db.prepare("INSERT INTO dark_moves(user_id,delta,reason,balance_after,created_at) VALUES(?,?,?,?,?)").bind(user.id,-1,phase==="out"?"Aceleración de ataque":"Aceleración del regreso del ataque",dark,now()).run();
     const internal=new Request(request.url,{method:"POST",headers:request.headers,body:JSON.stringify({moveId})});
-    const resolved=phase==="out"?await fleetResolve(internal,db,{} as ApiEnv):await fleetReturn(internal,db,{} as ApiEnv);
+    const resolved=phase==="back"?await fleetReturn(internal,db,{} as ApiEnv):
+      (move.mission==="attack"||move.mission==="recycle")?await fleetResolve(internal,db,{} as ApiEnv):
+      await fleetMissionResolve(internal,db);
     const payload=await resolved.json().catch(()=>({}));
     return json({...payload,dark,accelerated:true},resolved.status);
   }
@@ -2209,6 +2237,7 @@ const ROUTES: Record<string, Route> = {
   "POST /api/expedition/roll": expeditionRoll,
   "POST /api/fleet/action": fleetAction,
   "POST /api/fleet/resolve": fleetResolve,
+  "POST /api/fleet/mission-resolve": fleetMissionResolve,
   "POST /api/fleet/return": fleetReturn,
   "POST /api/fleet/hostile-resolve": fleetHostileResolve,
   "POST /api/ship/accelerate": shipAccelerate,
@@ -2345,6 +2374,7 @@ async function runDueRoutes(db:DB,userId:string):Promise<void>{
    if(m.owner==="enemy")r=await fleetHostileResolve(req({moveId:m.id}),db,{} as ApiEnv);
    else if(m.phase==="back")r=await fleetReturn(req({moveId:m.id}),db,{} as ApiEnv);
    else if(m.phase==="out"&&(m.mission==="attack"||m.mission==="recycle"))r=await fleetResolve(req({moveId:m.id}),db,{} as ApiEnv);
+   else if(m.phase==="out"&&["transport","deploy","spy"].includes(String(m.mission)))r=await fleetMissionResolve(req({moveId:m.id}),db);
    else break;if(!r.ok)break;
   }
  }finally{await db.prepare("DELETE FROM sessions WHERE token_hash=?").bind(hash).run();}
