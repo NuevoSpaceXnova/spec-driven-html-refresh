@@ -1458,6 +1458,10 @@ function handleFase2Click(e){
       }
     }
   }
+  const ab = t.closest('[data-accelerate-build]');
+  if (ab){ accelerateBuild(ab.dataset.accelerateBuild); return; }
+  const aa = t.closest('[data-accelerate-attack]');
+  if (aa){ accelerateAttack(aa.dataset.accelerateAttack); return; }
   const rc = t.closest('[data-recall]');
   if (rc){ recallMove(rc.dataset.recall); return; }
   const cl = t.closest('[data-claim]');
@@ -3108,6 +3112,14 @@ async function upgrade(id){
   refresh();
 }
 // Cancela la construcción en curso y devuelve los recursos
+async function accelerateBuild(id){
+  const P = activePlanet();
+  if (!P.queue || P.queue.id !== id) return;
+  if (!(await walletDarkSpend(1, 'Aceleración de construcción · ' + id))) return;
+  P.queue.end = state.simSec; P.queue.total = 0;
+  saveGame(); await pushCloud(); processQueues(); refresh();
+  setStatus('Construcción completada al instante.');
+}
 async function cancelBuild(){
   const P = activePlanet();
   if (!P.queue) return;
@@ -3850,6 +3862,14 @@ function phalanxScan(id){
   openModal('Sensor Phalanx · ' + id, `<div class="rows">${rows.join('')}</div>`, null);
 }
 
+async function accelerateAttack(id){
+  const m = state.moves.find(x => x.id === id);
+  if (!m || m.owner !== 'own' || m.mission !== 'attack' || m.phase !== 'out') return;
+  if (!(await walletDarkSpend(1, 'Aceleración de ataque'))) return;
+  m.endAt = Date.now(); m.startAt = Math.min(m.startAt, m.endAt - 1);
+  saveGame(); await pushCloud(); checkMoves(); renderMoves(); refresh();
+  setStatus('Ataque acelerado: la flota llegó al objetivo.');
+}
 function renderMoves(){
   const boxes = document.querySelectorAll('.moves-box');
   if (!boxes.length) return;
@@ -3863,7 +3883,7 @@ function renderMoves(){
     <div class="mission">
       <div class="mission-head"><span>${tag} ${esc(m.label)}${phase}</span><span class="mono">${mmss(rem)}</span></div>
       <div class="bar"><span style="width:${pct.toFixed(1)}%"></span></div>
-      <div class="mission-foot"><span class="muted">${esc(fleetSummary(m.fleet))}</span>${m.owner === 'own' ? `<button class="btn inline" data-recall="${m.id}">Retirar Flota</button>` : ''}</div>
+      <div class="mission-foot"><span class="muted">${esc(fleetSummary(m.fleet))}</span>${m.owner === 'own' ? `<button class="btn inline" data-recall="${m.id}">Retirar Flota</button>${m.mission === 'attack' && m.phase === 'out' ? `<button class="btn inline" data-accelerate-attack="${m.id}">Acelerar ataque · 1 materia oscura</button>` : ''}` : ''}</div>
     </div>`;
   }).join('') : '<div class="empty">No hay flotas en movimiento.</div>';
   boxes.forEach(el => { el.innerHTML = html; });
@@ -4363,6 +4383,7 @@ function cardHTML(id){
     <div class="cost">${rowsHTML}${dmRow(id)}</div>
     <div class="bar" data-qwrap="${id}" hidden><span data-qbar="${id}"></span></div>
     <button class="btn" data-btn="${id}"></button>
+    <button class="btn" data-accelerate-build="${id}" hidden>Acelerar construcción · 1 materia oscura</button>
   </article>`;
 }
 
@@ -5278,6 +5299,7 @@ function refreshBuildButtons(){
       btn.textContent = 'Subir a nivel ' + ((state.lvl[id] || 0) + 1);
     }
   });
+  document.querySelectorAll('[data-accelerate-build]').forEach(btn => { btn.hidden = !(q && q.id === btn.dataset.accelerateBuild); btn.disabled = !q || q.id !== btn.dataset.accelerateBuild; });
   document.querySelectorAll('[data-qwrap]').forEach(w => {
     const id = w.dataset.qwrap;
     w.hidden = !(q && q.id === id);
