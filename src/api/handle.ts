@@ -1961,10 +1961,31 @@ const fleetResolve:Route=async(request,db)=>{
   const move=instant?{id:"instant-"+crypto.randomUUID(),owner:"own",mission:"attack",phase:"out",endAt:currentMs,target:String(body?.target||""),fleet:Object.fromEntries(["nc","ng","cz","ch","cr","bt","ac","bm","de","dr","rc","sp","co"].map(k=>[k,Number(origin?.fleet?.[k]||0)])),planet:planetIndex,back:0}:moves.find((m:any)=>m&&m.id===moveId&&m.owner==="own");
   const originPlanet=instant?origin:saved.data.planets?.[Number(move?.planet)];
   if(!instant&&(!originPlanet||!Number.isInteger(Number(move.planet))))return json({error:"No se encontró el planeta de origen del ataque."},409);
-  if(!move||move.mission!=="attack"||move.phase!=="out")return json({error:"El ataque no está activo."},409);
+  if(!move||move.owner!=="own"||move.phase!=="out")return json({error:"La misión ya no está activa."},409);
   if(!instant&&Number(move.endAt)>currentMs)return json({error:"La flota todavía está en camino."},425);
+  if(instant&&move.mission!=="attack")return json({error:"Misión no válida."},400);
   if(instant&&(!origin||!Number.isInteger(planetIndex)||planetIndex<0||planetIndex>=20))return json({error:"Planeta de origen no válido."},400);
-  const galaxy=saved.data.galaxy||{},colonies=galaxy.colonies||{},targetId=String(move.target||"");
+  const targetId=String(move.target||"");
+  if(!instant&&move.mission==="recycle"){
+    if(!/^\\d+:\\d+:\\d+$/.test(targetId)||!Number.isInteger(move.fleet?.rc)||move.fleet.rc<1)return json({error:"Orden de reciclaje no válida."},409);
+    const debris=saved.data.debris||{},field=debris[targetId];
+    const capacity=Number(move.fleet.rc)*20000*(1+0.05*Math.max(0,...(saved.data.planets||[]).filter((p:any)=>!p.moon).map((p:any)=>Number(p.lvl?.hy)||0)));
+    const total=Math.max(0,Number(field?.metal)||0)+Math.max(0,Number(field?.crystal)||0),take=Math.min(total,capacity);
+    const cargo={metal:0,crystal:0,deut:0};
+    if(field&&total>0&&take>0){
+      cargo.metal=Math.floor(take*(Number(field.metal)||0)/total);
+      cargo.crystal=Math.floor(take*(Number(field.crystal)||0)/total);
+      field.metal=Math.max(0,(Number(field.metal)||0)-cargo.metal);
+      field.crystal=Math.max(0,(Number(field.crystal)||0)-cargo.crystal);
+      if(field.metal+field.crystal<=0)delete debris[targetId];
+    }
+    move.cargo=cargo;move.phase="back";move.endAt=currentMs+Math.max(20,Math.min(86400,Number(move.back)||20))*1000;
+    const idx=moves.findIndex((m:any)=>m&&m.id===moveId);if(idx>=0)moves[idx]=move;saved.data.moves=moves;saved.data.debris=debris;
+    if(!(await writePrizeSave(db,user.id,saved.data,saved.version)))return json({error:"Conflicto al guardar el reciclaje."},409);
+    return json({ok:true,recycled:cargo,data:JSON.stringify(saved.data),version:saved.version+1});
+  }
+  if(move.mission!=="attack")return json({error:"Esta misión no es un ataque."},409);
+  const galaxy=saved.data.galaxy||{},colonies=galaxy.colonies||{};
   saved.data.galaxy=galaxy;
   const base=serverPlanet(targetId);if(!base)return json({error:"Coordenadas del objetivo no válidas."},409);
   const home=()=>{if(!instant){move.phase="back";move.endAt=currentMs+Math.max(20,Math.min(86400,Number(move.back)||20))*1000;}};
