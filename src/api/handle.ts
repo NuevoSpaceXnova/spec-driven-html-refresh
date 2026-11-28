@@ -2427,7 +2427,7 @@ async function ensureTimedQueueClocks(db:DB,userId:string,data:any,at:number,upd
   const first=p?.shipQueue?.[0];
   if(first){const q=infer(first,serverShipBuildSeconds(first.id,Number(first.n)||1,p.lvl||{},false));add("s:"+i,q.start);}
  }
- let cursor=at;
+ let cursor=0;
  for(let i=0;i<(data?.resQueue||[]).length;i++){
   const q=data.resQueue[i],key=researchQueueKey(q.id,q.target),duration=researchSeconds(q.id,q.target);
   if(existing.has(key)){cursor=Math.max(cursor,existing.get(key)!+duration);continue;}
