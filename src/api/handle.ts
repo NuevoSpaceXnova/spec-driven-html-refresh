@@ -2390,7 +2390,7 @@ function serverProductionRates(data:any,p:any,elapsed:number,endAtMs:number,vipU
 async function ensureTimedQueueClocks(db:DB,userId:string,data:any,at:number,updatedAt:number):Promise<void>{
  const existing=await timedClocks(db,userId);
  const sim=Math.max(0,Number(data?.simSec)||0),stmts:BoundStmt[]=[];
- const add=(key:string,start:number)=>{if(!existing.has(key))stmts.push(db.prepare("INSERT OR IGNORE INTO save_queue_checks(user_id,queue_key,started_at) VALUES(?,?,?)").bind(userId,key,Math.floor(Math.min(at,Math.max(0,start)))));};
+ const add=(key:string,start:number)=>{if(!existing.has(key))stmts.push(db.prepare("INSERT OR IGNORE INTO save_queue_checks(user_id,queue_key,started_at) VALUES(?,?,?)").bind(userId,key,Math.floor(Math.max(0,start))));};
  const infer=(q:any,fallback:number):{start:number;end:number;total:number}=>{
   const raw=Number(q?.total),total=Number.isFinite(raw)&&raw>0&&raw<=365*86400?Math.ceil(raw):Math.max(1,Math.ceil(fallback));
   const end=Number(q?.end),startValue=Number(q?.start);
