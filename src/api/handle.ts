@@ -780,7 +780,10 @@ async function validateResearch(db: DB, userId: string, previous: any, next: any
   }
   for (const item of prevQ) {
     if (!item || nextQ.some((x: any) => x && x.id === item.id && x.target === item.target)) continue;
-    if (maxResearchLevel(next.planets || [], item.id) < item.target) return "Investigación quitada de la cola sin completarse.";
+    if (maxResearchLevel(next.planets || [], item.id) < item.target && item.darkSpendId) {
+      const refunded = await db.prepare("SELECT id FROM dark_moves WHERE refund_of = ?").bind(item.darkSpendId).first();
+      if (!refunded) return "La investigación se quitó de la cola sin reembolsar la materia oscura.";
+    }
   }
   return "";
 }
@@ -1105,13 +1108,14 @@ const walletDarkRefund: Route = async (request, db) => {
     .bind(spendId, user.id).first<{delta:number; reason:string}>();
   if (!spend) return json({ error: "Gasto no encontrado" }, 404);
   const match = /^Mejora · ([a-z]+) nivel (\d+)$/.exec(spend.reason);
-  if (!match) return json({ error: "Este gasto no admite reembolso de construcción" }, 403);
+  if (!match) return json({ error: "Este gasto no admite reembolso" }, 403);
   const saved = await db.prepare("SELECT data FROM saves WHERE user_id = ?").bind(user.id).first<{data:string}>();
   let queued = false;
   try {
     const game = saved ? JSON.parse(saved.data) : null;
     queued = !!game?.planets?.some((p: any) => p.queue?.darkSpendId === spendId && p.queue.id === match[1]
       && (p.lvl?.[match[1]] || 0) + 1 === Number(match[2]));
+    queued = queued || !!game?.resQueue?.some((q: any) => q.darkSpendId === spendId && q.id === match[1] && Number(q.target) === Number(match[2]));
   } catch { queued = false; }
   if (!queued) return json({ error: "La construcción ya no está pendiente en el servidor" }, 409);
   const amount = -spend.delta;
@@ -1583,12 +1587,32 @@ const prizeToggle: Route = async (request, db, env) => {
   return json({ ok: true, enabled });
 };
 
+const researchAccelerate: Route = async (request, db) => {
+  const user=await currentUser(request,db); if(!user) return json({error:'No autorizado'},401);
+  const body=await readJson(request), id=String(body?.id??''), target=Number(body?.target);
+  if(!RESEARCH_IDS.includes(id)||!Number.isInteger(target)||target<1||target>100) return json({error:'Investigación no válida.'},400);
+  const saved=await db.prepare('SELECT data FROM saves WHERE user_id = ?').bind(user.id).first<{data:string}>();
+  let game:any; try{game=saved?JSON.parse(saved.data):null;}catch{game=null;}
+  const q=Array.isArray(game?.resQueue)?game.resQueue[0]:null; if(!q||q.id!==id||Number(q.target)!==target) return json({error:'Solo puedes acelerar la investigación activa.'},409);
+  const key=researchQueueKey(id,target), current=now();
+  const clock=await db.prepare('SELECT started_at FROM save_queue_checks WHERE user_id = ? AND queue_key = ?').bind(user.id,key).first<{started_at:number}>();
+  if(!clock) return json({error:'No se encontró el reloj de investigación.'},409);
+  await ensureWallet(db);
+  const upd=await db.prepare('UPDATE wallets SET dark=ROUND(dark-1,6), updated_at=? WHERE user_id=? AND dark>=1').bind(current,user.id).run();
+  const bal=await db.prepare('SELECT dark FROM wallets WHERE user_id=?').bind(user.id).first<{dark:number}>();
+  if(!upd.meta?.changes) return json({error:'Necesitas 1 de materia oscura para acelerar.',dark:bal?.dark??0},409);
+  const after=(bal?.dark??0)-1;
+  await db.prepare('INSERT INTO dark_moves (user_id,delta,reason,balance_after,created_at) VALUES (?,?,?,?,?)').bind(user.id,-1,'Aceleración de investigación · '+id+' nivel '+target,after,current).run();
+  await db.prepare('UPDATE save_queue_checks SET started_at=? WHERE user_id=? AND queue_key=?').bind(current-researchSeconds(id,target)-RESEARCH_TOLERANCE_SECONDS-2,user.id,key).run();
+  return json({ok:true,dark:after});
+};
 const ROUTES: Record<string, Route> = {
   "GET /api/wallet": walletGet,
   "POST /api/wallet/spend": walletSpend,
   "POST /api/wallet/dark/spend": walletDarkSpend,
   "POST /api/wallet/dark/buy": walletDarkBuy,
   "POST /api/wallet/dark/refund": walletDarkRefund,
+  "POST /api/research/accelerate": researchAccelerate,
   "POST /api/wallet/dark/unlock": walletDarkUnlock,
   "POST /api/vip/buy": vipBuy,
   "POST /api/expedition/roll": expeditionRoll,
