@@ -1250,12 +1250,13 @@ async function walletPull(){
   return false;
 }
 // Expediciones en el servidor: iniciar (la flota sale) y reclamar (al regresar).
-async function expeditionStart(target, speed){
-  const origin = state.planets[state.active].coords;
-  const r = await fetch('/api/expedition/roll', {method:'POST', credentials:'same-origin', headers:{'Content-Type':'application/json'}, body:JSON.stringify({action:'start', origin, target, speed})}).catch(() => null);
-  const d = r ? await r.json().catch(() => ({})) : {};
-  if (!r || !r.ok){ setStatus(d.error || 'No se pudo lanzar la expedición.', true); return null; }
-  return d;   // {expeditionId, endsAt}
+async function expeditionStart(target, speed, sel){
+  const origin=state.planets[state.active].coords;
+  const r=await fetch('/api/expedition/roll',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'start',origin,target,planetIndex:state.active,sel})}).catch(()=>null);
+  const d=r?await r.json().catch(()=>({})):{};
+  if(!r||!r.ok){setStatus(d.error||'No se pudo lanzar la expedición.',true);return null;}
+  if(d.data){localStorage.setItem(SAVE_KEY,d.data);localStorage.setItem(cloudVerKey(),String(d.version));cloudLast=d.data;loadGame(d.data);}
+  return d;
 }
 async function expeditionRoll(expeditionId){
   const r = await fetch('/api/expedition/roll', {method:'POST', credentials:'same-origin', headers:{'Content-Type':'application/json'}, body:JSON.stringify({action:'claim', expeditionId})}).catch(() => null);
@@ -1932,22 +1933,13 @@ async function launchExpedition(){
   const tInput = document.getElementById('exp-target');
   const target = (tInput ? tInput.value : '').trim();
   if (!/^\d+:\d+:16$/.test(target)) return setStatus('Escribe el destino como galaxia:sistema:16, por ejemplo 1:5:16.', true);
-  const started = await expeditionStart(target, speed);
+  const started = await expeditionStart(target, speed, sel);
   if (!started) return;
-  EXP_SHIPS.forEach(k => { state.fleet[k] -= sel[k]; });        // las naves salen del hangar
-  state.expFlights.push({id: started.expeditionId, endsAt: started.endsAt, target, sel, total, L: state.lvl.ap, planetIndex:state.active});
   const hora = new Date(started.endsAt).toLocaleTimeString('es-ES', {hour:'2-digit', minute:'2-digit'});
   pushLog('ok', 'Flota en camino hacia ' + target + '. Regresa a las ' + hora + '.');
   saveGame();
-  if (!(await pushCloud())) {
-    await fetch('/api/expedition/roll',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'cancel',expeditionId:started.expeditionId})}).catch(()=>null);
-    await pullCloud();
-    setStatus('El servidor no confirmó el lanzamiento. Se recuperó el estado anterior.',true);
-    return;
-  }
-  renderLog();
-  refresh();
-  setStatus('Expedición lanzada y sincronizada con el servidor.');
+  renderLog();refresh();
+  setStatus('Expedición lanzada por el servidor. Naves descontadas y regreso programado.');
 }
 
 // Cuando la flota regresa: reclama el resultado en el servidor y aplica el hallazgo.
