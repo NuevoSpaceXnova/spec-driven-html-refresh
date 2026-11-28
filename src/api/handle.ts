@@ -1597,11 +1597,11 @@ const researchAccelerate: Route = async (request, db) => {
   const key=researchQueueKey(id,target), current=now();
   const clock=await db.prepare('SELECT started_at FROM save_queue_checks WHERE user_id = ? AND queue_key = ?').bind(user.id,key).first<{started_at:number}>();
   if(!clock) return json({error:'No se encontró el reloj de investigación.'},409);
-  await ensureWallet(db);
+  await ensureWallet(db, user.id);
   const upd=await db.prepare('UPDATE wallets SET dark=ROUND(dark-1,6), updated_at=? WHERE user_id=? AND dark>=1').bind(current,user.id).run();
   const bal=await db.prepare('SELECT dark FROM wallets WHERE user_id=?').bind(user.id).first<{dark:number}>();
   if(!upd.meta?.changes) return json({error:'Necesitas 1 de materia oscura para acelerar.',dark:bal?.dark??0},409);
-  const after=(bal?.dark??0)-1;
+  const after=bal?.dark??0;
   await db.prepare('INSERT INTO dark_moves (user_id,delta,reason,balance_after,created_at) VALUES (?,?,?,?,?)').bind(user.id,-1,'Aceleración de investigación · '+id+' nivel '+target,after,current).run();
   await db.prepare('UPDATE save_queue_checks SET started_at=? WHERE user_id=? AND queue_key=?').bind(current-researchSeconds(id,target)-RESEARCH_TOLERANCE_SECONDS-2,user.id,key).run();
   return json({ok:true,dark:after});
