@@ -3010,7 +3010,11 @@ function ratesForPlanet(P){
     fusCons:F.fusD(L.fus || 0)
   };
 }
-function reqMet(id){ return reqOk(ITEMS[id] && ITEMS[id].reqs); }
+function researchLevel(id){ return maxTechLevel(id); }
+function reqMet(id){
+  const reqs = ITEMS[id] && ITEMS[id].reqs || {};
+  return Object.keys(reqs).every(k => (TECH_KEYS.includes(k) ? researchLevel(k) : (state.lvl[k] || 0)) >= reqs[k]);
+}
 function canAfford(id){
   const it = ITEMS[id];
   if (!it || !reqMet(id)) return false;
@@ -3058,12 +3062,7 @@ async function queueResearch(id){
   if (state.resQueue.length >= (isVip() ? 4 : 1)) return setStatus('La cola de investigación está llena.', true);
   const N = resTargetOf(id);
   const c = costOf(id, N);
-  const darkCost = dmCost(id, N);
-  if (state.dark < darkCost || !RES.every(r => state.res[r] >= c[r])) return refresh();
-  if (darkCost){
-    const spend = await walletDarkSpend(darkCost, 'Mejora · ' + id + ' nivel ' + N);
-    if (!spend) return;
-  }
+  if (!RES.every(r => state.res[r] >= c[r])) return refresh();
   RES.forEach(r => { state.res[r] -= c[r]; });
   state.spent += c.metal + c.crystal + c.deut;
   const start = Math.max(Math.floor(Date.now() / 1000), resQueueEnd());
@@ -4689,7 +4688,7 @@ function techCard(id){
     ${sceneHTML(id)}
     <p class="desc">${it.desc}</p>
     ${reqLine(it.reqs)}
-    <div class="cost">${rows}${dmRow(id)}</div>
+    <div class="cost">${rows}</div>
     <button class="btn" data-btn="${id}"></button>
   </article>`;
 }
@@ -5231,10 +5230,10 @@ function valueOf(key){
     case 'eProd':   return fmt(e.prod);
     case 'eCons':   return fmt(e.cons);
     case 'fields':  return fmt(usedFields(P)) + ' / ' + fmt(maxFields(P));
-    case 'lvl':     return 'Nivel ' + (L[a] || 0);
+    case 'lvl':     return 'Nivel ' + (ITEMS[a] && ITEMS[a].view === 'research' ? maxTechLevel(a) : (L[a] || 0));
     case 'resqueue': { const t = Math.floor(Date.now() / 1000); return state.resQueue.length ? state.resQueue.map(x => ITEMS[x.id].name + ' nivel ' + x.target + ' · ' + mmss(Math.max(0, x.end - t))).join(' · ') : 'Sin investigaciones en curso.'; }
     case 'dmcost':  { const v = dmCost(a, (L[a] || 0) + 1); return v ? fmt(state.dark) + '/' + fmt(v) : '—'; }
-    case 'cost':    return fmt(state.res[b] || 0) + '/' + fmt(costOf(a, (L[a] || 0) + 1)[b]);
+    case 'cost':    { const level = ITEMS[a] && ITEMS[a].view === 'research' ? resTargetOf(a) : (L[a] || 0) + 1; return fmt(state.res[b] || 0) + '/' + fmt(costOf(a, level)[b]); }
     case 'hourly': {
       const r = rates();
       let v = r[a];
@@ -5292,7 +5291,7 @@ function refreshBuildButtons(){
       btn.textContent = queueIds(P).includes(id) ? 'En cola' : 'Cola ocupada';
     } else if (it.view === 'research'){
       const N = resTargetOf(id), c = costOf(id, N);
-      btn.disabled = !reqMet(id) || state.resQueue.length >= (isVip() ? 4 : 1) || state.dark < dmCost(id, N) || !RES.every(r => state.res[r] >= c[r]);
+      btn.disabled = !reqMet(id) || state.resQueue.length >= (isVip() ? 4 : 1) || !RES.every(r => state.res[r] >= c[r]);
       btn.textContent = 'Subir a nivel ' + N;
     } else {
       btn.disabled = !canAfford(id);
@@ -5324,7 +5323,8 @@ function refresh(){
   document.querySelectorAll('[data-fieldbar]').forEach(el => { el.style.width = Math.min(100, usedFields(activePlanet()) / maxFields(activePlanet()) * 100).toFixed(1) + '%'; });
   document.querySelectorAll('[data-costrow]').forEach(row => {
     const [id, r] = row.dataset.costrow.split('|');
-    const c = costOf(id, (state.lvl[id] || 0) + 1);
+    const level = ITEMS[id] && ITEMS[id].view === 'research' ? resTargetOf(id) : (state.lvl[id] || 0) + 1;
+    const c = costOf(id, level);
     row.classList.toggle('lack', state.res[r] < c[r]);
   });
   document.querySelectorAll('[data-dmrow]').forEach(row => {
