@@ -85,7 +85,8 @@ No te detengas a preguntar por detalles que el código ya responde.
 - Expediciones: TOKEN 3 % y materia oscura 1 % por expedición (+50 % con VIP),
   tirados en el servidor y pagados desde `reserves` (`token` y `dark`).
 - El saldo de TOKEN es por cuenta, no por planeta. Toda cuenta nueva empieza en 0.
-- Los recursos (metal, cristal, deuterio) todavía se calculan en el navegador (etapa B2 pendiente).
+- Metal, cristal y deuterio son saldos locales por planeta; cada almacén limita solo su propio planeta. La producción de cada mina se acredita al planeta donde está construida. TOKEN sigue siendo saldo de cuenta.
+- Las investigaciones son del imperio: se sincronizan entre planetas y colonias, pero las lunas no tienen niveles de investigación.
 
 # Problemas de seguridad conocidos (no los "descubras" de nuevo)
 
