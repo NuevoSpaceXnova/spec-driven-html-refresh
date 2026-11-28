@@ -3749,6 +3749,17 @@ async function resolveFleetAttackServer(m){
     return true;
   }finally{m.resolving=false;}
 }
+async function resolveFleetMissionServer(m){
+  if(m.resolving)return false;
+  m.resolving=true;
+  try{
+    const r=await fetch('/api/fleet/mission-resolve',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({moveId:m.id})}).catch(()=>null);
+    const d=r?await r.json().catch(()=>({})): {};
+    if(!r||!r.ok){m.resolving=false;setStatus(d.error||'El servidor no pudo resolver la misión.',true);return false;}
+    if(d.data){localStorage.setItem(SAVE_KEY,d.data);localStorage.setItem(cloudVerKey(),String(d.version));cloudLast=d.data;loadGame(d.data);}
+    renderMoves();refresh();return true;
+  }finally{m.resolving=false;}
+}
 async function resolveFleetReturnServer(m){
   if(m.resolving)return false;
   m.resolving=true;
@@ -3788,6 +3799,10 @@ async function checkMoves(){
     for(const m of done){
       if(m.owner==='own'&&m.phase==='out'&&(m.mission==='attack'||m.mission==='recycle')){
         await resolveFleetAttackServer(m);
+        continue;
+      }
+      if(m.owner==='own'&&m.phase==='out'&&['transport','deploy','spy'].includes(m.mission)){
+        await resolveFleetMissionServer(m);
         continue;
       }
       if(m.owner==='own'&&m.phase==='back'){
@@ -4013,7 +4028,7 @@ function phalanxScan(id){
 
 async function accelerateAttack(id){
   const m = state.moves.find(x => x.id === id);
-  if (!m || m.owner !== 'own' || m.mission !== 'attack' || !['out','back'].includes(m.phase) || state.accelerating) return;
+  if (!m || m.owner !== 'own' || !['attack','recycle','transport','deploy','spy'].includes(m.mission) || !['out','back'].includes(m.phase) || state.accelerating) return;
   state.accelerating = true;
   try {
     const r = await fetch('/api/fleet/action',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'accelerate',moveId:id})}).catch(()=>null);
@@ -4039,7 +4054,7 @@ function renderMoves(){
     <div class="mission">
       <div class="mission-head"><span>${tag} ${esc(m.label)}${phase}</span><span class="mono">${mmss(rem)}</span></div>
       <div class="bar"><span style="width:${pct.toFixed(1)}%"></span></div>
-      <div class="mission-foot"><span class="muted">${esc(fleetSummary(m.fleet))}</span>${m.owner === 'own' ? `<button class="btn inline" data-recall="${m.id}">Retirar Flota</button>${m.mission === 'attack' && ['out','back'].includes(m.phase) ? `<button class="btn inline" data-accelerate-attack="${m.id}">${m.phase === 'back' ? 'Acelerar regreso' : 'Acelerar ataque'} · 1 materia oscura</button>` : ''}` : ''}</div>
+      <div class="mission-foot"><span class="muted">${esc(fleetSummary(m.fleet))}</span>${m.owner === 'own' ? `<button class="btn inline" data-recall="${m.id}">Retirar Flota</button>${['attack','recycle','transport','deploy','spy'].includes(m.mission) && ['out','back'].includes(m.phase) ? `<button class="btn inline" data-accelerate-attack="${m.id}">${m.phase === 'back' ? 'Acelerar regreso' : 'Acelerar misión'} · 1 materia oscura</button>` : ''}` : ''}</div>
     </div>`;
   }).join('') : '<div class="empty">No hay flotas en movimiento.</div>';
   boxes.forEach(el => { el.innerHTML = html; });
