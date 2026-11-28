@@ -404,6 +404,7 @@
   // ---------- Premios (saldos de la cuenta, almacén y VIP) ----------
   var PRIZE_RES = { metal: 'Metal', crystal: 'Cristal', deut: 'Deuterio' };
   var PRIZE_KINDS = { metal: 'Metal', crystal: 'Cristal', deut: 'Deuterio', token: 'TOKEN', dark: 'Materia oscura', vip: 'VIP (días)' };
+  var PRIZE_BUILDINGS = { mm:'Mina de metal',mc:'Mina de cristal',ds:'Sintetizador de deuterio',sol:'Planta solar',sm:'Almacén de metal',sc:'Almacén de cristal',tk:'Tanque de deuterio',rf:'Fábrica de robots',sy:'Astillero naval',lab:'Laboratorio',fus:'Reactor de fusión',nan:'Fábrica de nanobots',ter:'Terraformer',silo:'Silo',lb:'Base lunar',ph:'Sensor Phalanx',jg:'Salto cuántico',en:'Tecnología de energía',cm:'Motor de combustión',bl:'Motor de impulso',es:'Motor hiperespacial',cp:'Astrofísica',ap:'Tecnología de plasma',lz:'Tecnología láser',io:'Tecnología iónica',pl:'Tecnología de plasma',im:'Tecnología de impulsos',hd:'Tecnología de hiperespacio',hy:'Tecnología de hiperespacio',gv:'Gravitón' };
   var prizeErr = document.getElementById('prize-err');
   var prizeCard = document.getElementById('prize-card');
   var prizeLogEl = document.getElementById('prize-log');
@@ -416,6 +417,7 @@
   function prizeText(x) {
     if (x.kind.indexOf('almacen:') === 0) return 'Almacén de ' + PRIZE_RES[x.kind.slice(8)] + ' nivel ' + x.amount;
     if (x.kind === 'vip') return 'VIP ' + x.amount + ' días';
+    if (x.kind.indexOf('edificio:') === 0) return 'Nivel de ' + (PRIZE_BUILDINGS[x.kind.split(':')[1]] || x.kind) + ' · ' + x.amount;
     return PRIZE_KINDS[x.kind] + ' ' + fmtNum(x.amount) + (x.note ? ' · ' + x.note : '');
   }
 
@@ -508,6 +510,17 @@
     });
     card.appendChild(storeForm);
 
+    var buildForm = document.createElement('form');
+    buildForm.className = 'row'; buildForm.noValidate = true;
+    var buildPlanet = document.createElement('select');
+    (d.planets || [{index:0,name:d.planet.name,moon:false}]).forEach(function (p) { var o = document.createElement('option'); o.value = p.index; o.textContent = (p.moon ? 'Luna · ' : 'Planeta · ') + p.name; buildPlanet.appendChild(o); });
+    var buildKind = document.createElement('select');
+    Object.keys(PRIZE_BUILDINGS).forEach(function (k) { var o = document.createElement('option'); o.value = k; o.textContent = PRIZE_BUILDINGS[k]; buildKind.appendChild(o); });
+    var buildLevel = document.createElement('input'); buildLevel.type = 'number'; buildLevel.min = '0'; buildLevel.max = '200'; buildLevel.step = '1'; buildLevel.placeholder = 'Nivel nuevo';
+    var buildBtn = document.createElement('button'); buildBtn.className = 'btn'; buildBtn.type = 'submit'; buildBtn.textContent = 'Asignar nivel';
+    buildForm.appendChild(buildPlanet); buildForm.appendChild(buildKind); buildForm.appendChild(buildLevel); buildForm.appendChild(buildBtn);
+    buildForm.addEventListener('submit', function (e) { e.preventDefault(); api('/api/prizes/building', { email: prizeEmail, planetIndex: Number(buildPlanet.value), kind: buildKind.value, level: Number(buildLevel.value) }).then(function (res) { if (!res.ok) { prizeMsg(res.d.error || 'No se pudo cambiar el nivel'); return; } prizeMsg('Nivel actualizado. El jugador debe hacer F5.'); loadAccount(); loadPrizeLog(); }).catch(function () { prizeMsg('Sin conexión con el servidor'); }); });
+    card.appendChild(buildForm);
     var giveForm = document.createElement('form');
     giveForm.className = 'row';
     giveForm.noValidate = true;
