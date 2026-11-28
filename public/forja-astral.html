@@ -432,7 +432,7 @@ body.anim-none *,body.anim-none *::before,body.anim-none *::after{animation:none
 .shipq-info{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:var(--text-primary)}
 .shipq-bar{grid-column:1;height:6px;background:var(--bg-app);border:1px solid var(--border-subtle);border-radius:3px;overflow:hidden}
 .shipq-bar span{display:block;height:100%;background:var(--accent-primary)}
-.shipq-row .btn{grid-column:2;grid-row:1 / span 2}
+.shipq-actions{grid-column:2;grid-row:1 / span 2;display:flex;flex-direction:column;align-items:stretch;justify-content:center;gap:6px;min-width:150px}.shipq-actions .btn{width:100%;white-space:nowrap}
 .sc-costs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 .sc-cost{background:var(--bg-app);border:1px solid var(--border-subtle);border-radius:var(--r);padding:4px 6px;text-align:center}
 .sc-cost small{display:block;font-size:10px;color:var(--text-muted)}
@@ -4156,7 +4156,7 @@ function shipQueueHTML(){
     return `<div class="shipq-row">
       <div class="shipq-info"><b>${it.n} × ${SHIPS[it.id].name}</b><span class="mono-cell">${durHMS(rem)}</span></div>
       <div class="shipq-bar"><span style="width:${pct.toFixed(1)}%"></span></div>
-      ${i === 0 ? (SHIPS[it.id].defense ? `<button class="btn inline" data-defense-accelerate="${it.id}">Acelerar defensa · 1 materia oscura</button>` : `<button class="btn inline" data-ship-accelerate="${it.id}">Acelerar nave · 1 materia oscura</button>`) : ''}<button class="btn inline secondary" data-action="ship-cancel" data-i="${i}">Cancelar</button>
+      <div class="shipq-actions">${i === 0 ? (SHIPS[it.id].defense ? `<button class="btn inline" data-defense-accelerate="${it.id}">Acelerar defensa · 1 materia oscura</button>` : `<button class="btn inline" data-ship-accelerate="${it.id}">Acelerar nave · 1 materia oscura</button>`) : ''}<button class="btn inline secondary" data-action="ship-cancel" data-i="${i}">Cancelar</button></div>
     </div>`;
   }).join('');
 }
@@ -4594,7 +4594,7 @@ function storageRows(){
 function buildQueuePanel(){
   return `
     <section class="panel pad">
-      <h2 class="section-title" style="margin-top:0">Cola de construcción</h2>
+      <h2 class="section-title" style="margin-top:0">Cola de producción · Naves y defensas</h2>
       <p class="desc" data-bind="queueTxt" style="margin:0 0 12px"></p>
       <div data-build-queue></div>
     </section>`;
