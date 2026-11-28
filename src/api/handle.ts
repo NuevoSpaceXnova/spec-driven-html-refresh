@@ -355,17 +355,22 @@ const assistantsList: Route = async (request, db, env) => {
   const gate = await adminGate(request, db, env);
   if ("res" in gate) return gate.res;
   const rows = await db
-    .prepare(`SELECT u.email AS email, p.section AS section FROM users u
+    .prepare(`SELECT u.id AS id, u.email AS email, p.section AS section FROM users u
       LEFT JOIN assistant_permissions p ON p.user_id = u.id
       WHERE u.role = 'assistant' ORDER BY u.email, p.section`)
     .bind()
-    .all<{ email: string; section: string | null }>();
-  const map = new Map<string, string[]>();
+    .all<{ id: string; email: string; section: string | null }>();
+  const map = new Map<string, { id: string; sections: string[] }>();
   for (const r of rows.results) {
-    if (!map.has(r.email)) map.set(r.email, []);
-    if (r.section) map.get(r.email)!.push(r.section);
+    if (!map.has(r.email)) map.set(r.email, { id: r.id, sections: [] });
+    if (r.section && SECTIONS.includes(r.section)) map.get(r.email)!.sections.push(r.section);
   }
-  return json({ assistants: [...map.entries()].map(([email, sections]) => ({ email, sections })) });
+  const assistants = await Promise.all([...map.entries()].map(async ([email, a]) => {
+    const permission = await db.prepare("SELECT 1 AS ok FROM assistant_permissions WHERE user_id = ? AND section = 'edificios'")
+      .bind(a.id).first();
+    return { email, sections: a.sections, buildingPermission: !!permission };
+  }));
+  return json({ assistants });
 };
 
 // Da o quita un permiso de sección a un ayudante.
@@ -377,7 +382,7 @@ const permissionSet: Route = async (request, db, env) => {
   const section = String(body?.section ?? "");
   const granted = body?.granted === true;
   if (!email) return json({ error: "Correo no válido" }, 400);
-  if (!SECTIONS.includes(section)) return json({ error: "Sección no válida" }, 400);
+  if (!SECTIONS.includes(section) && section !== "edificios") return json({ error: "Sección no válida" }, 400);
   const target = await db.prepare("SELECT id, role FROM users WHERE email = ?").bind(email).first<{ id: string; role: string }>();
   if (!target || target.role !== "assistant") return json({ error: "La cuenta no es ayudante" }, 404);
   if (granted) {
@@ -1483,7 +1488,7 @@ const prizeGrant: Route = async (request, db, env) => {
       return json({ error: `Supera la capacidad global de almacenamiento. Lo máximo que puedes dar ahora es ${Math.max(0, empire.cap - empire.stock)}.` }, 409);
     }
     normalizePrizeEmpireResource(save.data, kind, empire.stock + amount);
-    if (!(await writePrizeSaveAndLog(db, target.id, save.data, save.version, kind, amount, note, gate.user.email))) {
+    if (!(await writePrizeSaveAndLog(db, target.id, save.data, save.version, kind, amount, note, user.email))) {
       return json({ error: "La partida del jugador cambió al mismo tiempo. Inténtalo de nuevo." }, 409);
     }
   } else if (kind === "token") {
@@ -1530,8 +1535,14 @@ const prizeStorage: Route = async (request, db, env) => {
 
 // Ajusta cualquier nivel de edificio o tecnología desde Asignar premios.
 const prizeBuilding: Route = async (request, db, env) => {
-  const gate = await prizeGate(request, db, env);
-  if ("res" in gate) return gate.res;
+  const user = await currentUser(request, db);
+  if (!user || (user.role !== "admin" && user.role !== "assistant")) return json({ error: "No autorizado" }, 403);
+  if (!(await panelUnlocked(request, env))) return json({ error: "Panel bloqueado" }, 403);
+  if (user.role === "assistant") {
+    const perm = await db.prepare("SELECT 1 AS ok FROM assistant_permissions WHERE user_id = ? AND section = 'edificios'")
+      .bind(user.id).first();
+    if (!perm) return json({ error: "No tienes permiso para subir niveles de edificios" }, 403);
+  }
   if (!(await prizesEnabled(db))) return json({ error: "Los premios están desactivados" }, 403);
   const body = await readJson(request);
   const target = await prizeTarget(db, normEmail(body?.email));
