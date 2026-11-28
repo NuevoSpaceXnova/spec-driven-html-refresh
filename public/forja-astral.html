@@ -3491,26 +3491,31 @@ function resolveAttack(T, att){
 }
 
 // Ataque instantáneo desde la Galaxia: usa todas las naves móviles del planeta activo
-function attackPlanet(id){
-  const T = planetById(id);
-  if (!T.occupied) return setStatus('Ese espacio está vacío.', true);
-  if (T.mine) return setStatus('No puedes atacar tu propia colonia.', true);
-  const P = activePlanet();
-  const att = {};
-  MOVE_SHIPS.forEach(k => { if ((state.fleet[k] || 0) > 0) att[k] = state.fleet[k]; });
-  if (!Object.keys(att).some(k => SHIPS[k].a > 0)) return setStatus('Necesitas naves de ataque en el hangar del planeta activo.', true);
-  MOVE_SHIPS.forEach(k => { state.fleet[k] = 0; });
-  const out = resolveAttack(T, att);
-  Object.keys(out.survivors).forEach(k => { state.fleet[k] = (state.fleet[k] || 0) + out.survivors[k]; });
-  RES.forEach(k => { P.res[k] = Math.min(planetResourceCapacity(P,k), (P.res[k] || 0) + out.loot[k]); });
-  pushInbox({kind:'battle', title:'Ataque · ' + T.name + ' (' + T.id + ')', t:state.simSec, data:null,
-             html: resultHTML(out.result) + lootRows(out.loot)});
-  openModal(out.result.winner === 'attacker' ? 'Victoria en batalla' : 'Derrota en batalla', `
-    <div class="field">Objetivo: ${T.name} · ${T.owner} · ${T.id}</div>
-    <div class="rows"><div><span>Escombros generados</span><span>${fmt(out.result.debris.metal)} Metal · ${fmt(out.result.debris.crystal)} Cristal</span></div></div>
-    ${lootRows(out.loot)}`, null);
-  setStatus(out.result.winner === 'attacker' ? 'Victoria: botín recogido y escombros generados.' : 'Derrota: la flota fue destruida en parte.', out.result.winner !== 'attacker');
-  refresh();
+async function attackPlanet(id){
+  if(state.accelerating)return;
+  state.accelerating=true;
+  try{
+    const r=await fetch('/api/fleet/resolve',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'instant',target:id,planetIndex:state.active})}).catch(()=>null);
+    const d=r?await r.json().catch(()=>({})):{};
+    if(!r||!r.ok){setStatus(d.error||'El servidor no pudo resolver el ataque.',true);return;}
+    if(d.data){
+      localStorage.setItem(SAVE_KEY,d.data);
+      localStorage.setItem(cloudVerKey(),String(d.version));
+      cloudLast=d.data;
+      loadGame(d.data);
+    }
+    if(d.result){
+      pushInbox({kind:'battle',title:'Ataque · '+(d.target?.name||id)+' ('+id+')',t:state.simSec,data:null,html:resultHTML(d.result)+lootRows(d.loot||{metal:0,crystal:0,deut:0})});
+      openModal(d.result.winner==='attacker'?'Victoria en batalla':d.result.winner==='defender'?'Derrota en batalla':'Empate en batalla',`
+        <div class="field">Objetivo: ${esc(d.target?.name||id)} · ${esc(d.target?.owner||'') } · ${esc(id)}</div>
+        <div class="rows"><div><span>Escombros generados</span><span>${fmt(d.result.debris.metal)} Metal · ${fmt(d.result.debris.crystal)} Cristal</span></div></div>
+        ${lootRows(d.loot||{metal:0,crystal:0,deut:0})}`,null);
+    }
+    saveGame();
+    await pushCloud();
+    refresh();
+    setStatus('Ataque calculado y guardado por el servidor.');
+  }finally{state.accelerating=false;}
 }
 
 // Ataque hostil al Planeta Principal: combate contra naves y defensas estacionadas
