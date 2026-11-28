@@ -2239,14 +2239,19 @@ const fleetAction: Route = async (request, db) => {
     const spend=await db.prepare("UPDATE wallets SET dark=ROUND(dark-1,6),updated_at=? WHERE user_id=? AND dark>=1").bind(now(),user.id).run();
     if(!spend.meta?.changes){const bal=await db.prepare("SELECT dark FROM wallets WHERE user_id=?").bind(user.id).first<{dark:number}>();return json({error:"Necesitas 1 materia oscura para acelerar el ataque.",dark:bal?.dark??0},409);}
     const dark=(await db.prepare("SELECT dark FROM wallets WHERE user_id=?").bind(user.id).first<{dark:number}>())?.dark??0;
-    const phase=String(move.phase);move.endAt=currentMs;move.startAt=Math.min(Number(move.startAt)||currentMs-1,currentMs-1);
-    if(!(await writePrizeSave(db,user.id,saved.data,saved.version))){const refunded=await creditDark(db,user.id,1,"Reembolso por conflicto al acelerar ataque");return json({error:"No se pudo guardar la aceleración. La materia oscura fue devuelta.",dark:refunded},409);}
+    const phase=String(move.phase),originalStart=move.startAt,originalEnd=move.endAt;move.endAt=currentMs;move.startAt=Math.min(Number(move.startAt)||currentMs-1,currentMs-1);
+    if(!(await writePrizeSave(db,user.id,saved.data,saved.version))){const refunded=await creditDark(db,user.id,1,"Reembolso por conflicto al acelerar misión");return json({error:"No se pudo guardar la aceleración. La materia oscura fue devuelta.",dark:refunded},409);}
     await db.prepare("INSERT INTO dark_moves(user_id,delta,reason,balance_after,created_at) VALUES(?,?,?,?,?)").bind(user.id,-1,phase==="out"?"Aceleración de misión · "+move.mission:"Aceleración del regreso · "+move.mission,dark,now()).run();
     const internal=new Request(request.url,{method:"POST",headers:request.headers,body:JSON.stringify({moveId})});
     const resolved=phase==="back"?await fleetReturn(internal,db,{} as ApiEnv):
       (move.mission==="attack"||move.mission==="recycle")?await fleetResolve(internal,db,{} as ApiEnv):
       await fleetMissionResolve(internal,db);
     const payload=await resolved.json().catch(()=>({}));
+    if(!resolved.ok){
+      const latest=await readPrizeSave(db,user.id),active=latest?.data.moves?.find((m:any)=>m?.id===moveId);
+      if(active&&active.phase===phase){active.startAt=originalStart;active.endAt=originalEnd;await writePrizeSave(db,user.id,latest.data,latest.version);const refunded=await creditDark(db,user.id,1,"Reembolso por aceleración de misión fallida");return json({error:"No se pudo resolver la misión acelerada. La materia oscura fue devuelta.",dark:refunded},resolved.status);}
+      return json({ok:true,dark,accelerated:true,data:latest?JSON.stringify(latest.data):payload.data,version:latest?.version});
+    }
     return json({...payload,dark,accelerated:true},resolved.status);
   }
   const planetIndex = Number.isInteger(move.planet) ? move.planet : Number(saved.data.active||0);
