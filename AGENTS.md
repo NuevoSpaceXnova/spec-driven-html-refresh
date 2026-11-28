@@ -51,6 +51,9 @@ fuente definitiva ni como confirmación de una operación.
 2. **Validar en servidor.** El endpoint debe comprobar identidad, permisos, requisitos,
    costes, saldo, límites, orden activa y tiempo transcurrido. Nunca confiar en que el
    cliente haya aplicado correctamente esas reglas.
+   En particular, el servidor calcula las rondas y resultados de combate, bajas,
+   supervivientes, botín, escombros, puntos y recompensas/eventos de expediciones.
+   El cliente no puede enviar un ganador ni decidir cantidades aleatorias o premios.
 3. **Persistir el cambio completo.** Actualizar de forma coherente el estado guardado y
    los registros autoritativos relacionados: movimientos de saldo, relojes de cola,
    progresión e historial. Una aceleración o cancelación también debe sincronizar sus
