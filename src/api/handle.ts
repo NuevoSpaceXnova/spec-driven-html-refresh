@@ -2253,6 +2253,11 @@ const fleetMissionResolve:Route=async(request,db)=>{
   if(target.occupied){saved.data.inbox=Array.isArray(saved.data.inbox)?saved.data.inbox:[];saved.data.inbox.unshift({id:crypto.randomUUID(),kind:"spy",title:"Espionaje · "+target.name+" ("+target.id+")",t:Number(saved.data.simSec)||0,data:{target:target.id,owner:target.owner,alliance:target.alli,resources:target.res,fleet:target.fleet,defense:target.defense}});saved.data.inbox=saved.data.inbox.slice(0,100);}
  }else return json({error:"Tipo de misión no admitido por el servidor."},409);
  if(!(await writePrizeSave(db,user.id,saved.data,saved.version)))return json({error:"Conflicto al guardar el resultado de la misión."},409);
+ if(move.mission==="deploy"){
+  const target=saved.data.planets?.[Number(move.targetIdx)],pid=target?saveCheckPlanetId(target):"";
+  if(target){const row=await db.prepare("SELECT max_ships FROM save_checks WHERE user_id=? AND planet_id=?").bind(user.id,pid).first<{max_ships:string}>();let historical:Record<string,number>={};try{historical=JSON.parse(row?.max_ships||"{}");}catch{}for(const id of SAVE_UNIT_KEYS)historical[id]=Math.max(Number(historical[id])||0,Number(target.fleet?.[id])||0);
+   await db.prepare("INSERT INTO save_checks(user_id,planet_id,metal,crystal,deuterium,max_ships,checked_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(user_id,planet_id) DO UPDATE SET metal=excluded.metal,crystal=excluded.crystal,deuterium=excluded.deuterium,max_ships=excluded.max_ships,checked_at=excluded.checked_at").bind(user.id,pid,target.res.metal,target.res.crystal,target.res.deut,JSON.stringify(historical),now()).run();}
+ }
  return json({ok:true,data:JSON.stringify(saved.data),version:saved.version+1,mission:move.mission,phase:move.phase||"complete"});
 };
 const fleetAction: Route = async (request, db) => {
