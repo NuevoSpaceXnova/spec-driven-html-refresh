@@ -953,7 +953,12 @@ const saveGet: Route = async (request, db) => {
 function validateServerOwnedActions(previous:any,next:any):string|null{
  const managed=["attack","recycle","transport","deploy","spy"],fuel:Record<string,number>={nc:10,ng:50,cz:20,ch:50,cr:100,bt:250,ac:300,bm:500,de:1000,dr:10000,rc:50,sp:1,co:100},oldMoves=Array.isArray(previous.moves)?previous.moves:[],newMoves=Array.isArray(next.moves)?next.moves:[];
  const newById=new Map(newMoves.filter((m:any)=>m&&typeof m.id==="string").map((m:any)=>[m.id,m]));
- for(const old of oldMoves)if(old?.owner==="own"&&managed.includes(String(old?.mission))){const current=newById.get(old.id);if(!current||JSON.stringify(current)!==JSON.stringify(old))return "Las misiones activas solo pueden resolverse, acelerar o cancelar desde el servidor.";}
+ for(const old of oldMoves){
+  if(old?.owner==="enemy"||old?.owner==="own"&&managed.includes(String(old?.mission))){
+   const current=newById.get(old.id);
+   if(!current||JSON.stringify(current)!==JSON.stringify(old))return "Los movimientos de flota activos solo pueden resolverse, acelerar o cancelar desde el servidor.";
+  }
+ }
  const oldIds=new Set(oldMoves.map((m:any)=>m?.id)),spent:Record<number,Record<string,number>>={},resourceSpend:Record<number,{metal:number;crystal:number;deut:number}>={};
  for(const move of newMoves){
   if(!move||move.owner!=="own"||!managed.includes(String(move.mission))||oldIds.has(move.id))continue;
