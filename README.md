@@ -95,3 +95,18 @@ Detalle de lo aplicado y lo pendiente de cada fase: `docs/`.
 - `docs/flujo-token-mercado-retiros.md`
 - `docs/reglas-swap-y-staking.md`
 - `docs/fases-jugabilidad.md`
+
+
+## Publicación obligatoria en Cloudflare Workers
+
+**Ninguna implementación está terminada por el solo hecho de estar guardada o integrada en `main`.** Todo cambio de código, interfaz, API, configuración o documentación que forme parte de una implementación debe completar el ciclo de publicación en Cloudflare Workers.
+
+Flujo obligatorio para cada implementación:
+
+1. Trabajar directamente en `main`, validar el cambio y ejecutar las comprobaciones/build disponibles.
+2. Confirmar el commit en `main` para activar la integración de despliegue de Cloudflare configurada para el repositorio.
+3. Verificar en Cloudflare que el despliegue correspondiente al commit quedó en estado exitoso y que el Worker publicado corresponde a ese código.
+4. Comprobar la versión publicada en la URL de producción y probar el flujo afectado en ejecución, incluyendo API y persistencia cuando corresponda.
+5. Informar el commit, el resultado del build, el estado del despliegue y la verificación en producción. Si no se puede verificar cualquiera de estos puntos, declarar la implementación **pendiente**, explicar el bloqueo y no presentarla como terminada.
+
+No asumir que un push, un commit, una integración automática o la ausencia de errores equivale a un despliegue exitoso. No dejar implementaciones a medias ni pedir al usuario que descubra por su cuenta si la versión llegó a producción. No cambiar ni inventar credenciales de Cloudflare; usar la integración y los secretos de despliegue ya configurados.
