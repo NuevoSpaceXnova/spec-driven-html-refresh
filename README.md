@@ -34,6 +34,39 @@ Producción (automático desde GitHub, rama `main`):
 No hay `wrangler.jsonc` en el repo: Nitro genera `.output/server/wrangler.json`
 en cada build. Cualquier binding nuevo se declara en la configuración de Nitro.
 
+## Regla obligatoria: servidor e interfaz siempre sincronizados
+
+El servidor es la única autoridad sobre el estado y las reglas de la partida. La interfaz
+solo muestra ese estado y permite solicitar acciones; `localStorage` es una caché,
+nunca la fuente definitiva.
+
+- Todo cambio que afecte a la partida debe validarse y confirmarse en el servidor antes
+  de considerarse realizado: recursos y saldos, niveles, edificios, almacenes,
+  instalaciones, investigaciones, colas y tiempos, naves, defensas, flotas, premios,
+  aceleraciones, cancelaciones y cualquier otra acción futura.
+- No implementar cambios permanentes únicamente en JavaScript, `localStorage`,
+  `state` del navegador ni mediante una llamada genérica de guardado que confíe
+  en valores enviados por el cliente. El servidor debe comprobar permisos, requisitos,
+  costes, saldo, orden activa, tiempos y límites, y aplicar el cambio de forma segura.
+- Las operaciones deben actualizar en el servidor tanto el dato como sus controles
+  asociados: saldos y movimientos de auditoría, niveles, relojes de cola,
+  progresión e historial que correspondan. Evitar que la interfaz muestre un nivel
+  completado si el servidor todavía lo considera pendiente.
+- La respuesta del servidor debe devolver el estado o los datos autoritativos necesarios
+  para actualizar la interfaz. La interfaz debe reflejar el resultado confirmado; si la
+  operación falla, no debe conservar cambios optimistas y debe restaurar o volver a
+  consultar el estado del servidor.
+- Las acciones relacionadas deben mantener la misma regla en todos los puntos de entrada
+  y en todos los planetas. No crear excepciones de cliente para acelerar, cancelar,
+  completar o modificar colas.
+- Antes de dar una tarea por terminada, comprobar el flujo completo: acción en la
+  interfaz → validación y actualización del servidor → persistencia → respuesta →
+  interfaz sincronizada. Añadir o actualizar pruebas para los casos afectados.
+
+Esta regla es obligatoria para toda función nueva y toda modificación futura. Si la
+interfaz y el servidor discrepan, prevalece el servidor y se corrige la causa; nunca se
+soluciona ocultando el error solo en pantalla.
+
 ## Estado de las fases
 
 | Fase | Estado |
