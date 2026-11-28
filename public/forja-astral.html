@@ -1454,6 +1454,10 @@ function handleFase2Click(e){
       }
     }
   }
+  const rcan = t.closest('[data-research-cancel]');
+  if (rcan){ cancelResearch(rcan.dataset.id, Number(rcan.dataset.target)); return; }
+  const racc = t.closest('[data-research-accelerate]');
+  if (racc){ accelerateResearch(racc.dataset.id, Number(racc.dataset.target)); return; }
   const ab = t.closest('[data-accelerate-build]');
   if (ab){ accelerateBuild(ab.dataset.accelerateBuild); return; }
   const aa = t.closest('[data-accelerate-attack]');
@@ -3078,13 +3082,32 @@ async function queueResearch(id){
   RES.forEach(r => { state.res[r] -= c[r]; });
   state.spent += c.metal + c.crystal + c.deut;
   const start = Math.max(Math.floor(Date.now() / 1000), resQueueEnd());
-  state.resQueue.push({id, target: N, start, end: start + researchSecondsOf(id, N), darkSpendId});
+  state.resQueue.push({id, target: N, planetIndex: state.active, start, end: start + researchSecondsOf(id, N), darkSpendId});
   saveGame();
   await pushCloud();
   setStatus('Investigación en cola: ' + ITEMS[id].name + ' nivel ' + N + '.');
   refresh();
 }
 
+async function cancelResearch(id, target){
+  const i = state.resQueue.findIndex(q => q.id === id && Number(q.target) === target); if (i < 0) return;
+  const q = state.resQueue[i]; if (q.darkSpendId && !(await walletDarkRefund(q.darkSpendId))) return;
+  const pi = Number.isInteger(q.planetIndex) ? q.planetIndex : state.active, old = state.active;
+  state.active = Math.max(0, Math.min(state.planets.length-1, pi)); bindActive();
+  const c = costOf(id,target); RES.forEach(k => state.res[k] = Math.min(resourceCapacity(k), state.res[k] + c[k]));
+  state.spent = Math.max(0,state.spent-c.metal-c.crystal-c.deut); state.resQueue.splice(i,1);
+  let cursor = Math.floor(Date.now()/1000); state.resQueue.forEach(x => { x.start=cursor; x.end=cursor+researchSecondsOf(x.id,x.target); cursor=x.end; });
+  state.active=old; bindActive(); saveGame(); await pushCloud(); setStatus('Investigación cancelada. Recursos reembolsados.'); refresh();
+}
+async function accelerateResearch(id,target){
+  const q=state.resQueue[0]; if(!q || q.id!==id || Number(q.target)!==target || state.accelerating) return;
+  state.accelerating=true; try {
+    const r=await fetch('/api/research/accelerate',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,target})}).catch(()=>null);
+    const d=r?await r.json().catch(()=>({})):{}; if(typeof d.dark==='number') state.dark=d.dark;
+    if(!r || !r.ok){setStatus(d.error || 'No se pudo acelerar.',true);return;}
+    q.end=Math.floor(Date.now()/1000)-1; processQueues(); saveGame(); await pushCloud(); refresh(); setStatus('Investigación completada al instante.');
+  } finally {state.accelerating=false;}
+}
 async function upgrade(id){
   const it = ITEMS[id];
   if (it && it.view === 'research') return queueResearch(id);
@@ -4730,7 +4753,7 @@ function viewResearch(){
         </section>
         <section class="panel pad">
           <h2 class="section-title" style="margin-top:0">En investigación</h2>
-          <p class="desc" data-bind="resqueue" style="margin:0"></p>
+          <p class="desc" data-bind="resqueue" style="margin:0"></p><div data-research-controls style="display:grid;gap:8px;margin-top:12px"></div>
         </section>
         ${lab < 1 ? `<section class="panel pad" style="border-color:var(--status-warn, var(--res-energy))">
           <h2 class="section-title" style="margin-top:0">Laboratorio requerido</h2>
@@ -5326,6 +5349,7 @@ function refresh(){
   const e = energy();
   document.querySelectorAll('[data-bind]').forEach(el => { el.textContent = valueOf(el.dataset.bind); });
   document.querySelectorAll('.vip-badge').forEach(el => el.classList.toggle('is-vip', isVip()));
+  const rc=document.querySelector('[data-research-controls]'); if(rc) rc.innerHTML=state.resQueue.map((q,i)=>'<div class="cc-row"><span>'+(ITEMS[q.id]?.name||q.id)+' · nivel '+q.target+'</span><span><button class="btn btn-sm" data-research-cancel data-id="'+q.id+'" data-target="'+q.target+'">Cancelar</button>'+(i===0?'<button class="btn btn-sm" data-research-accelerate data-id="'+q.id+'" data-target="'+q.target+'">Acelerar · 1 materia oscura</button>':'')+'</span></div>').join('');
   document.querySelectorAll('[data-pct]').forEach(el => {
     const r = el.dataset.pct;
     const cap = resourceCapacity(r);
