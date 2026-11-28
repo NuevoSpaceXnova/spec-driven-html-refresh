@@ -2137,6 +2137,33 @@ const fleetHostileResolve:Route=async(request,db)=>{
   return json({ok:true,data:JSON.stringify(saved.data),version:saved.version+1,result:r,loot,rival:move.rival||null});
 };
 
+const fleetReturn:Route=async(request,db)=>{
+  const user=await currentUser(request,db);if(!user)return json({error:"No autorizado"},401);
+  const body=await readJson(request),moveId=String(body?.moveId||"");
+  if(!moveId||moveId.length>128)return json({error:"Movimiento no válido."},400);
+  const saved=await readPrizeSave(db,user.id);if(!saved)return json({error:"No se encontró la partida."},404);
+  const moves=Array.isArray(saved.data.moves)?saved.data.moves:[];
+  const index=moves.findIndex((m:any)=>m&&m.id===moveId&&m.owner==="own"&&m.mission==="attack"&&m.phase==="back");
+  if(index<0)return json({error:"La flota no está regresando."},409);
+  const move=moves[index],currentMs=Date.now();
+  if(Number(move.endAt)>currentMs)return json({error:"La flota todavía está regresando."},425);
+  const planet=saved.data.planets?.[Number(move.planet)];
+  if(!planet)return json({error:"No se encontró el planeta de origen."},409);
+  for(const [key,n] of Object.entries(move.fleet||{})){
+    if(!SERVER_COMBAT[key]||!Number.isInteger(n)||Number(n)<0)return json({error:"Flota de regreso no válida."},409);
+    planet.fleet[key]=(Number(planet.fleet[key])||0)+Number(n);
+  }
+  for(const key of ["metal","crystal","deut"]){
+    const amount=Number(move.cargo?.[key]||0);
+    if(!Number.isFinite(amount)||amount<0)return json({error:"Carga de regreso no válida."},409);
+    const store=key==="metal"?"sm":key==="crystal"?"sc":"tk";
+    planet.res[key]=Math.min(capOfSave(Number(planet.lvl?.[store]||0)),(Number(planet.res?.[key])||0)+amount);
+  }
+  moves.splice(index,1);saved.data.moves=moves;
+  if(!(await writePrizeSave(db,user.id,saved.data,saved.version)))return json({error:"Conflicto al guardar el regreso de la flota."},409);
+  return json({ok:true,data:JSON.stringify(saved.data),version:saved.version+1});
+};
+
 const fleetAction: Route = async (request, db) => {
   const user = await currentUser(request, db);
   if (!user) return json({error:"No autorizado"},401);
@@ -2200,6 +2227,7 @@ const ROUTES: Record<string, Route> = {
   "POST /api/expedition/roll": expeditionRoll,
   "POST /api/fleet/action": fleetAction,
   "POST /api/fleet/resolve": fleetResolve,
+  "POST /api/fleet/return": fleetReturn,
   "POST /api/fleet/hostile-resolve": fleetHostileResolve,
   "POST /api/ship/accelerate": shipAccelerate,
   "GET /api/admin/reserves": reservesGet,
