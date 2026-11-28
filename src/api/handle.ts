@@ -1418,6 +1418,12 @@ const expeditionRoll: Route = async (request, db) => {
     const expedition = await db.prepare("SELECT id, ends_at, rolled_at FROM expeditions WHERE id = ? AND user_id = ?")
       .bind(expeditionId, user.id).first<{id:string;ends_at:number;rolled_at:number|null}>();
     if (!expedition || expedition.rolled_at !== null) return json({ error: "La expedición ya no está activa." }, 409);
+    if(action==="accelerate"&&expedition.ends_at<=current){
+      const claimRequest=new Request(request.url,{method:"POST",headers:request.headers,body:JSON.stringify({action:"accelerated-claim",expeditionId})});
+      const claimed=await expeditionRoll(claimRequest,db);
+      const payload=await claimed.json().catch(()=>({}));
+      return json({...payload,alreadyDue:true,accelerated:false},claimed.status);
+    }
     if (action === "cancel") {
       const planetIndex = Number.isInteger(flight.planetIndex) ? flight.planetIndex : Number(saved.data.active || 0);
       const planet = saved.data.planets?.[planetIndex];
