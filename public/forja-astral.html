@@ -3705,13 +3705,12 @@ function returnFleet(m){
 async function recallMove(id){
   const m = state.moves.find(x => x.id === id);
   if (!m || m.owner !== 'own') return;
-  returnFleet(m);
-  state.moves = state.moves.filter(x => x.id !== id);
-  saveGame();
-  if (!(await pushCloud())) { await pullCloud(); setStatus('El servidor no confirmó la retirada. Se restauró el estado guardado.', true); return; }
-  renderMoves();
-  refresh();
-  setStatus('Flota retirada y sincronizada. Naves y carga de vuelta en el planeta de origen.');
+  const r = await fetch('/api/fleet/action',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'cancel',moveId:id})}).catch(()=>null);
+  const d = r ? await r.json().catch(()=>({})) : {};
+  if (!r || !r.ok) { setStatus(d.error || 'El servidor no pudo retirar la flota.',true); return; }
+  await pullCloud();
+  renderMoves(); refresh();
+  setStatus('Flota retirada por el servidor. Naves y carga recuperadas.');
 }
 // Llegada de flotas: misiones de ida, regreso, hostiles y pruebas
 function checkMoves(){
@@ -3942,10 +3941,16 @@ async function accelerateAttack(id){
   if (!m || m.owner !== 'own' || m.mission !== 'attack' || m.phase !== 'out' || state.accelerating) return;
   state.accelerating = true;
   try {
-    if (!(await walletDarkSpend(1, 'Aceleración de ataque'))) return;
-    m.endAt = Date.now(); m.startAt = Math.min(m.startAt, m.endAt - 1);
-    saveGame(); await pushCloud(); checkMoves(); saveGame(); await pushCloud(); renderMoves(); refresh();
-    setStatus('Ataque acelerado: la flota llegó al objetivo.');
+    const r = await fetch('/api/fleet/action',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'accelerate',moveId:id})}).catch(()=>null);
+    const d = r ? await r.json().catch(()=>({})) : {};
+    if (typeof d.dark === 'number') state.dark=d.dark;
+    if (!r || !r.ok) { setStatus(d.error || 'El servidor no pudo acelerar el ataque.',true); return; }
+    await pullCloud();
+    checkMoves();
+    saveGame();
+    if (!(await pushCloud())) { await pullCloud(); setStatus('El servidor no confirmó la resolución del ataque.',true); return; }
+    renderMoves(); refresh();
+    setStatus('Ataque acelerado y sincronizado con el servidor.');
   } finally { state.accelerating = false; }
 }
 function renderMoves(){
