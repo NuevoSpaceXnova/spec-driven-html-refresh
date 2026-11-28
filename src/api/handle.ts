@@ -862,26 +862,6 @@ function maxResearchLevel(planets: any[], id: string): number {
   return planets.reduce((m: number, x: any) => Math.max(m, (x && x.lvl && x.lvl[id]) || 0), 0);
 }
 async function validateDarkProgression(db: DB, userId: string, previous: any, next: any): Promise<string> {
-  const techKeys = ["en","cm","bl","es","cp","ap","lz","io","pl","im","hd","hy","gv"];
-  const findSpend = async (spendId: number, id: string, level: number): Promise<boolean> => {
-    if (!Number.isInteger(spendId) || spendId <= 0) return false;
-    const cost = 10 * (level - 5);
-    const move = await db.prepare("SELECT delta, reason FROM dark_moves WHERE id = ? AND user_id = ? AND delta < 0")
-      .bind(spendId, userId).first<{delta:number; reason:string}>();
-    if (!move || move.reason !== `Mejora · ${id} nivel ${level}` || Math.abs(move.delta + cost) > 0.000001) return false;
-    const refunded = await db.prepare("SELECT id FROM dark_moves WHERE refund_of = ?").bind(spendId).first();
-    return !refunded;
-  };
-  for (const id of techKeys) {
-    const previousLevel = maxResearchLevel(previous.planets || [], id);
-    const target = maxResearchLevel(next.planets || [], id);
-    for (let level = Math.max(6, previousLevel + 1); level <= target; level++) {
-      const cost = 10 * (level - 5);
-      const move = await db.prepare("SELECT id FROM dark_moves WHERE user_id = ? AND reason = ? AND delta = ?")
-        .bind(userId, `Mejora · ${id} nivel ${level}`, -cost).first();
-      if (!move) return "Investigación sin gasto autoritativo de materia oscura.";
-    }
-  }
   for (let i = 0; i < next.planets.length; i++) {
     const p = next.planets[i], old = previous.planets[i];
     if (!old) continue;
