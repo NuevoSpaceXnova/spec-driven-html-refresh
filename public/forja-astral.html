@@ -3748,6 +3748,19 @@ async function resolveFleetAttackServer(m){
     return true;
   }finally{m.resolving=false;}
 }
+async function resolveFleetReturnServer(m){
+  if(m.resolving)return false;
+  m.resolving=true;
+  try{
+    const r=await fetch('/api/fleet/return',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({moveId:m.id})}).catch(()=>null);
+    const d=r?await r.json().catch(()=>({})):{};
+    if(!r||!r.ok){m.resolving=false;setStatus(d.error||'El servidor no pudo confirmar el regreso de la flota.',true);return false;}
+    if(d.data){localStorage.setItem(SAVE_KEY,d.data);localStorage.setItem(cloudVerKey(),String(d.version));cloudLast=d.data;loadGame(d.data);}
+    renderMoves();refresh();
+    setStatus('Flota de ataque recibida en el planeta de origen y sincronizada.');
+    return true;
+  }finally{m.resolving=false;}
+}
 async function resolveHostileServer(m){
   if(m.resolving)return false;
   m.resolving=true;
@@ -3774,6 +3787,10 @@ async function checkMoves(){
     for(const m of done){
       if(m.owner==='own'&&m.phase==='out'&&(m.mission==='attack'||m.mission==='recycle')){
         await resolveFleetAttackServer(m);
+        continue;
+      }
+      if(m.owner==='own'&&m.phase==='back'&&m.mission==='attack'){
+        await resolveFleetReturnServer(m);
         continue;
       }
       if(m.owner==='enemy'){await resolveHostileServer(m);continue;}
