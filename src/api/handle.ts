@@ -2282,7 +2282,7 @@ function serverProductionRates(data:any,p:any,elapsed:number):{metal:number;crys
  const consumption=10*pw(Number(l.mm)||0)*pct("mm")+10*pw(Number(l.mc)||0)*pct("mc")+20*pw(Number(l.ds)||0)*pct("ds");
  const eff=consumption>energy&&consumption>0?energy/consumption:1;
  const alliance=(data.alliance?0.1:0)+(data.empireClass==="collector"?0.1:0)+.15*geo;
- const nowMs=Date.now(),vipStart=nowMs-elapsed*1000,vipActive=Math.max(0,Math.min(elapsed,(Number(data.vipUntil)||0)-vipStart))/Math.max(1,elapsed*1000);
+ const nowMs=Date.now(),vipStart=nowMs-elapsed*1000,vipActive=Math.max(0,Math.min(elapsed,((Number(data.vipUntil)||0)-vipStart)/1000))/Math.max(1,elapsed);
  const vip=1+.5*vipActive;
  return {metal:3*(30+30*pw(Number(l.mm)||0))*eff*(1+alliance)*pct("mm")*vip*elapsed/3600,
  crystal:3*(15+20*pw(Number(l.mc)||0))*eff*(1+alliance)*pct("mc")*vip*elapsed/3600,
@@ -2347,9 +2347,12 @@ async function processUserTimedState(db:DB,userId:string,at:number,force:boolean
  const moveDue=(data.moves||[]).some((m:any)=>Number(m?.endAt||0)<=at*1000);
  if(!force&&!queueChanged&&!exp&&!moveDue)return false;
  if(elapsed>0){
+  let mined=0;
   for(const p of data.planets||[]){const rates=serverProductionRates(data,p,elapsed);
    for(const k of ["metal","crystal","deut"]){const sk=k==="metal"?"sm":k==="crystal"?"sc":"tk",cap=capOfSave(Number(p.lvl?.[sk]||0)),cur=Math.max(0,Number(p.res?.[k])||0),delta=Number(rates[k as keyof typeof rates])||0;p.res[k]=delta<0?Math.max(0,cur+delta):Math.min(cap,cur+delta);}
+   mined+=rates.metal+rates.crystal+Math.max(0,rates.deut);
   }
+  data.stats=data.stats||{wins:0,mined:0};data.stats.mined=(Number(data.stats.mined)||0)+mined;
   data.simSec=(Number(data.simSec)||0)+elapsed;
  }
  await normalizeTimedQueueDisplay(db,userId,data,at,clocks);
