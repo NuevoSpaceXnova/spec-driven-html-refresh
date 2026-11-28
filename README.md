@@ -147,3 +147,6 @@ Todas las actividades con duración deben seguir el reloj real del servidor y co
 - Los ataques iniciados desde la galaxia deben abrir el formulario de flota y crear una misión con duración validada. No debe existir una ruta de combate instantáneo que evite el tiempo de vuelo o la materia oscura.
 - La aceleración de una misión que ya venció no debe cobrar materia oscura; el servidor resuelve primero el evento vencido.
 - Los contadores deben mostrar `HH:MM:SS` y, para duraciones superiores a 24 horas, días más `HH:MM:SS`.
+
+
+Ejemplos de contador obligatorio: `66 minutos → 01:06:00`; `25 horas → 1 día 01:00:00`.
