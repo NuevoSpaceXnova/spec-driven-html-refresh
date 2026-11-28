@@ -1393,7 +1393,24 @@ const expeditionRoll: Route = async (request, db) => {
   if (!expedition) return json({ error: "Expedición no encontrada" }, 404);
   if (expedition.rolled_at !== null) return json({ error: "La expedición ya fue reclamada." }, 409);
   if (expedition.ends_at > current) return json({ error: "La expedición todavía está en curso." }, 425);
-  if (expedition.ends_at <= current - EXPEDITION_EXPIRY_SECONDS) return json({ error: "La expedición caducó." }, 410);
+  if (expedition.ends_at <= current - EXPEDITION_EXPIRY_SECONDS) {
+    const expiredSave=await readPrizeSave(db,user.id);
+    if(!expiredSave)return json({error:"La expedición caducó y no se encontró la partida."},410);
+    const expiredFlights=Array.isArray(expiredSave.data.expFlights)?expiredSave.data.expFlights:[];
+    const expiredIndex=expiredFlights.findIndex((f:any)=>f&&f.id===expeditionId);
+    if(expiredIndex>=0){
+      const f=expiredFlights[expiredIndex],pi=Number.isInteger(f.planetIndex)?f.planetIndex:Number(expiredSave.data.active||0),p=expiredSave.data.planets?.[pi];
+      if(p&&f.sel)for(const [k,n] of Object.entries(f.sel)){if(["nc","cz","cr","sp"].includes(k)&&Number.isInteger(n)&&Number(n)>0)p.fleet[k]=(Number(p.fleet[k])||0)+Number(n);}
+      expiredFlights.splice(expiredIndex,1);expiredSave.data.expFlights=expiredFlights;
+    }
+    const expiredAt=current;
+    const batch=await db.batch([
+      db.prepare("UPDATE saves SET data=?,version=version+1,updated_at=? WHERE user_id=? AND version=?").bind(JSON.stringify(expiredSave.data),expiredAt,user.id,expiredSave.version),
+      db.prepare("UPDATE expeditions SET rolled_at=? WHERE id=? AND user_id=? AND rolled_at IS NULL").bind(expiredAt,expeditionId,user.id)
+    ]);
+    if(!batch[0]?.meta?.changes||!batch[1]?.meta?.changes)return json({error:"Conflicto al recuperar la expedición caducada."},409);
+    return json({ok:true,expired:true,data:JSON.stringify(expiredSave.data),version:expiredSave.version+1,result:{event:"expired",found:{metal:0,crystal:0,deut:0,ships:0,token:0,dark:0}}});
+  }
 
   const lastClaim = await db.prepare("SELECT MAX(rolled_at) AS rolled_at FROM expeditions WHERE user_id = ?")
     .bind(user.id).first<{ rolled_at: number | null }>();
