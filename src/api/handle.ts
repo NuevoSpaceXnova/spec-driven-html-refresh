@@ -1892,7 +1892,7 @@ const fleetResolve:Route=async(request,db)=>{
   const currentMs=Date.now();
   const planetIndex=instant?Number(body?.planetIndex):0;
   const origin=instant?saved.data.planets?.[planetIndex]:null;
-  const move=instant?{id:"instant-"+crypto.randomUUID(),owner:"own",mission:"attack",phase:"out",endAt:currentMs,target:String(body?.target||""),fleet:origin?.fleet||{},planet:planetIndex,back:0}:moves.find((m:any)=>m&&m.id===moveId&&m.owner==="own");
+  const move=instant?{id:"instant-"+crypto.randomUUID(),owner:"own",mission:"attack",phase:"out",endAt:currentMs,target:String(body?.target||""),fleet:Object.fromEntries(["nc","ng","cz","ch","cr","bt","ac","bm","de","dr","rc","sp","co"].map(k=>[k,Number(origin?.fleet?.[k]||0)])),planet:planetIndex,back:0}:moves.find((m:any)=>m&&m.id===moveId&&m.owner==="own");
   if(!move||move.mission!=="attack"||move.phase!=="out")return json({error:"El ataque no está activo."},409);
   if(!instant&&Number(move.endAt)>currentMs)return json({error:"La flota todavía está en camino."},425);
   if(instant&&(!origin||!Number.isInteger(planetIndex)||planetIndex<0||planetIndex>=20))return json({error:"Planeta de origen no válido."},400);
