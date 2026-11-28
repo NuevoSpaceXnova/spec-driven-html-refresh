@@ -3682,7 +3682,7 @@ function fleetSummary(f){
   return Object.keys(f || {}).filter(k => (f[k] || 0) > 0).map(k => fmt(f[k]) + ' ' + SHIPS[k].name).join(' · ') || 'Sin naves';
 }
 function moveId(){ return 'mv' + Date.now().toString(36) + (moveSeq++); }
-function addMove(m){ state.moves.push(m); renderMoves(); }
+function addMove(m){ state.moves.push(m); saveGame(); pushCloud(); renderMoves(); }
 function simulateIncoming(){
   if (state.vacation) return setStatus('Modo Vacaciones activo: no hay ataques entrantes.', true);
   if (state.moves.some(m => m.owner === 'enemy')) return setStatus('Ya hay una flota hostil en camino.', true);
