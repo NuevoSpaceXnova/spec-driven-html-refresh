@@ -2194,7 +2194,7 @@ const fleetAction: Route = async (request, db) => {
   if (index < 0) return json({error:"La flota ya no está activa."},404);
   const move = moves[index], currentMs = Date.now();
   if (action === "accelerate") {
-    if (move.mission !== "attack" || !["out","back"].includes(String(move.phase))) return json({error:"Solo puedes acelerar un ataque o su regreso."},409);
+    if (!["attack","recycle","transport","deploy","spy"].includes(String(move.mission)) || !["out","back"].includes(String(move.phase))) return json({error:"Esta misión no se puede acelerar."},409);
     await ensureWallet(db,user.id);
     const spend=await db.prepare("UPDATE wallets SET dark=ROUND(dark-1,6),updated_at=? WHERE user_id=? AND dark>=1").bind(now(),user.id).run();
     if(!spend.meta?.changes){const bal=await db.prepare("SELECT dark FROM wallets WHERE user_id=?").bind(user.id).first<{dark:number}>();return json({error:"Necesitas 1 materia oscura para acelerar el ataque.",dark:bal?.dark??0},409);}
