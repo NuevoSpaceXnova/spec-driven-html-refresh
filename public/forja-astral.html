@@ -2242,7 +2242,7 @@ function viewRanking(){
 const RES_TECH = TECH_KEYS;     // la investigación es común a todos los planetas
 let uiN = 0;
 let moveSeq = 0;
-const mmss = s => String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+const mmss = s => durHMS(s);
 
 // Recursos, edificios, almacenes y flotas son locales; TOKEN e investigaciones son del imperio.
 function planetResourceCapacity(P, resource){
@@ -4067,8 +4067,13 @@ function shipBuildSeconds(id, n){
   return Math.max(10, Math.round(unit / vipMul())) * n;
 }
 function durHMS(sec){
-  sec = Math.max(0, Math.floor(sec));
-  return [Math.floor(sec / 3600), Math.floor(sec % 3600 / 60), sec % 60].map(v => String(v).padStart(2, '0')).join(':');
+  sec = Math.max(0, Math.floor(Number(sec) || 0));
+  const days = Math.floor(sec / 86400);
+  const hours = Math.floor(sec % 86400 / 3600);
+  const minutes = Math.floor(sec % 3600 / 60);
+  const seconds = sec % 60;
+  const clock = [hours, minutes, seconds].map(v => String(v).padStart(2, '0')).join(':');
+  return days ? days + ' día' + (days === 1 ? ' ' : 's ') + clock : clock;
 }
 async function buildShips(id, qtyOverride){
   const inp = document.querySelector('[data-qty="' + id + '"]');
