@@ -1468,6 +1468,44 @@ const walletGet: Route = async (request, db) => {
   return json({ token, dark: darkRow?.dark ?? 0, dmShips, vipUntil: await vipUntilFor(db, user.id) });
 };
 
+export type DarkAuditItem = {
+  spendId: number;
+  userRef: string;
+  amount: number;
+  reason: string;
+  createdAt: number;
+  status: "normal_en_cola" | "normal_completado" | "revisar_sin_cola" | "revisar_recibo_invalido";
+};
+// Solo lectura: cobros de materia oscura de mejoras sin reembolso. "normal_*" no requieren acción;
+// "revisar_*" necesitan decisión manual. No escribe nada en la base.
+export async function darkAuditItems(db: DB): Promise<DarkAuditItem[]> {
+  const pending = await db.prepare(
+    "SELECT m.id, m.user_id, m.delta, m.reason, m.created_at FROM dark_moves m WHERE m.delta < 0 AND m.reason LIKE 'Mejora · %' AND NOT EXISTS (SELECT 1 FROM dark_moves r WHERE r.refund_of = m.id) ORDER BY m.id",
+  ).bind().all<{ id: number; user_id: string; delta: number; reason: string; created_at: number }>();
+  const items: DarkAuditItem[] = [];
+  for (const row of pending.results) {
+    const receipt = await darkReceipt(db, row.user_id, row.id);
+    const save = await db.prepare("SELECT data FROM saves WHERE user_id = ?").bind(row.user_id).first<{ data: string }>();
+    let game: any = null;
+    try { game = save ? JSON.parse(save.data) : null; } catch { game = null; }
+    let status: DarkAuditItem["status"];
+    if (receipt.state !== "valid") status = "revisar_recibo_invalido";
+    else if (game && queueDarkSpendIds(game).includes(row.id)) status = "normal_en_cola";
+    else if (game && darkConsumed(game, receipt)) status = "normal_completado";
+    else status = "revisar_sin_cola";
+    items.push({ spendId: row.id, userRef: String(row.user_id).slice(0, 8), amount: -Number(row.delta), reason: String(row.reason), createdAt: Number(row.created_at), status });
+  }
+  return items;
+}
+const darkAudit: Route = async (request, db, env) => {
+  const gate = await adminGate(request, db, env);
+  if ("res" in gate) return gate.res;
+  const items = await darkAuditItems(db);
+  const summary: Record<string, number> = {};
+  for (const i of items) summary[i.status] = (summary[i.status] || 0) + 1;
+  return json({ readOnly: true, summary, items });
+};
+
 const walletSpend: Route = async (request, db) => {
   const user = await currentUser(request, db);
   if (!user) return json({ error: "No autorizado" }, 401);
@@ -2637,6 +2675,7 @@ const ROUTES: Record<string, Route> = {
   "POST /api/ship/accelerate": shipAccelerate,
   "POST /api/defense/accelerate": defenseAccelerate,
   "GET /api/admin/reserves": reservesGet,
+  "GET /api/admin/dark-audit": darkAudit,
   "POST /api/prizes/lookup": prizeLookup,
   "POST /api/prizes/grant": prizeGrant,
   "POST /api/prizes/storage": prizeStorage,

@@ -132,6 +132,7 @@ No te detengas a preguntar por detalles que el código ya responde.
 - El cron elimina de la cola, antes de avanzar, cualquier elemento sin recibo válido (`purgeInvalidDarkQueue`). Nunca completa un elemento sin recibo.
 - Acelerar cuesta exactamente 1 materia oscura y exige un recibo válido de un elemento en cola.
 - Nunca devolver materia oscura automáticamente sin demostrar que corresponde.
+- Auditoría: `GET /api/admin/dark-audit` (solo lectura; requiere admin y panel). Clasifica cobros sin reembolso como `normal_en_cola`, `normal_completado`, `revisar_sin_cola` o `revisar_recibo_invalido`. Solo los `revisar_*` necesitan decisión manual.
 - Una migración SQL no se ejecuta en producción sin autorización explícita; se entrega el SQL exacto con su finalidad.
 - Toda implementación de esta sección incluye pruebas (`src/test/dark-integrity.test.ts`), `tsc` sin errores nuevos, build, publicación en Cloudflare y verificación en producción.
 
@@ -141,8 +142,7 @@ No te detengas a preguntar por detalles que el código ya responde.
   Limitación conocida hasta B2: el máximo histórico de naves nunca baja; por tanto,
   un jugador puede recuperar gratis una flota destruida en combate. Se cierra en B2,
   cuando las flotas vivan en el servidor.
-- `/api/expedition/roll` no tiene enfriamiento ni exige una expedición real: se puede
-  repetir en bucle y vaciar la reserva. Pendiente de arreglo.
+- `/api/expedition/roll`: revisado y corregido. Exige una expedición abierta por cuenta, descuenta las naves en el servidor y protege el reclamo con `rolled_at`. Sin enfriamiento por decisión del proyecto.
 - `/api/wallet/spend` deja que el cliente fije el importe. Pendiente: precios en el servidor.
 - El bloqueo temporal de `/api/login` por correo permite que alguien bloquee durante 15 minutos la cuenta de otra persona provocando 10 fallos consecutivos. Limitación aceptada mientras no haya jugadores; revisar antes de abrir el juego a jugadores reales.
 - Investigación (aprobado): los niveles son del imperio (iguales en todos los planetas, no lunas). Tiempo en nivel 1: en 10 min, cm 10, bl 15, es 10, cp 12, ap 60, lz 15, io 25, pl 60, im 30, hd 45, hy 90, gv 120; cada nivel nuevo tarda ×1,5. Cola: 1 sin VIP, 4 con VIP. Se paga al entrar en la cola y el nivel sube al terminar el reloj del servidor (clave `r:<id>:<nivel>` en save_queue_checks). Materia oscura por nivel se gasta al encolar y se valida al terminar. El juego sube todos los planetas al nivel máximo al cargar.

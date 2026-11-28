@@ -11,6 +11,7 @@ import {
   processScheduledGameEvents,
   saveLevelBuildSeconds,
   saveBuildingCost,
+  darkAuditItems,
 } from "../api/handle";
 
 // node:sqlite se carga en tiempo de ejecución: Vite (entorno jsdom) no puede empaquetar módulos nativos.
@@ -411,3 +412,33 @@ function seedSaveQueue(state: any, startedAt: number) {
 function seedSaveSecond(state: any) {
   raw.prepare("UPDATE saves SET data = ? WHERE user_id = ?").run(JSON.stringify(state), USER);
 }
+
+describe("auditoría de materia oscura (solo lectura)", () => {
+  it("clasifica cobros normales frente a los que requieren revisión, sin escribir nada", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const insertMove = (delta: number, reason: string, balance: number) =>
+      Number(raw.prepare("INSERT INTO dark_moves (user_id,delta,reason,balance_after,created_at,refund_of) VALUES (?,?,?,?,?,NULL)")
+        .run(USER, delta, reason, balance, now).lastInsertRowid);
+    const enCola = insertMove(-10, "Mejora · mc nivel 6 · planeta 0", 90);
+    const completado = insertMove(-10, "Mejora · ds nivel 6 · planeta 0", 80);
+    const sinCola = insertMove(-10, "Mejora · mm nivel 6 · planeta 0", 70);
+    const invalido = insertMove(-60, "Mejora · mm nivel 11", 10);
+
+    const state: any = baseState();
+    state.planets[0].lvl.ds = 6;
+    state.planets[0].queue = { id: "mc", total: 100000, end: now + 100000, darkSpendId: enCola };
+    seedSave(state);
+
+    const darkBefore = dark();
+    const movesBefore = (raw.prepare("SELECT COUNT(*) AS n FROM dark_moves").get() as any).n;
+    const items = await darkAuditItems(env.DB);
+    const status = Object.fromEntries(items.map((i) => [i.spendId, i.status]));
+
+    expect(status[enCola]).toBe("normal_en_cola");
+    expect(status[completado]).toBe("normal_completado");
+    expect(status[sinCola]).toBe("revisar_sin_cola");
+    expect(status[invalido]).toBe("revisar_recibo_invalido");
+    expect(dark()).toBe(darkBefore);
+    expect((raw.prepare("SELECT COUNT(*) AS n FROM dark_moves").get() as any).n).toBe(movesBefore);
+  });
+});
