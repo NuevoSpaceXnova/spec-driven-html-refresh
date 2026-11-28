@@ -2419,7 +2419,10 @@ async function ensureTimedQueueClocks(db:DB,userId:string,data:any,at:number,upd
   const end=Number(q?.end),startValue=Number(q?.start);
   if(Number.isFinite(end)&&end>=1000000000){const start=Number.isFinite(startValue)&&startValue>=1000000000?startValue:Math.max(0,end-total);return {start:Math.min(at,start),end,total};}
   const remaining=Number.isFinite(end)?Math.max(0,Math.min(total,end-sim)):total;
-  return {start:Math.max(0,at-(total-remaining)),end:at+remaining,total};
+  // Para edificios antiguos, q.end/simSec guardan el tiempo restante en el último guardado.
+  // updatedAt marca el cierre de esa referencia: así también contamos las horas offline.
+  const savedAt=Math.min(at,Math.max(0,Number(updatedAt)||at));
+  return {start:Math.max(0,savedAt-(total-remaining)),end:savedAt+remaining,total};
  };
  for(let i=0;i<(data?.planets||[]).length;i++){
   const p=data.planets[i];
