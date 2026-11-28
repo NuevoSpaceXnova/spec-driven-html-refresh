@@ -1272,6 +1272,58 @@ const expeditionRoll: Route = async (request, db) => {
     return json({ ok: true, expeditionId: id, endsAt: endsAt * 1000 }, 201);
   }
 
+  if (action === "cancel" || action === "accelerate") {
+    const expeditionId = String(body?.expeditionId ?? "");
+    if (!expeditionId || expeditionId.length > 64) return json({ error: "Expedición no válida" }, 400);
+    const saved = await readPrizeSave(db, user.id);
+    if (!saved) return json({ error: "No se encontró la partida." }, 404);
+    const flights = Array.isArray(saved.data.expFlights) ? saved.data.expFlights : [];
+    const index = flights.findIndex((f: any) => f && f.id === expeditionId);
+    if (index < 0) return json({ error: "La expedición no está en tu partida." }, 404);
+    const flight = flights[index];
+    const expedition = await db.prepare("SELECT id, ends_at, rolled_at FROM expeditions WHERE id = ? AND user_id = ?")
+      .bind(expeditionId, user.id).first<{id:string;ends_at:number;rolled_at:number|null}>();
+    if (!expedition || expedition.rolled_at !== null) return json({ error: "La expedición ya no está activa." }, 409);
+    if (action === "cancel") {
+      const planetIndex = Number.isInteger(flight.planetIndex) ? flight.planetIndex : Number(saved.data.active || 0);
+      const planet = saved.data.planets?.[planetIndex];
+      if (!planet || !flight.sel || typeof flight.sel !== "object") return json({ error: "No se pudo identificar la flota de origen." }, 409);
+      for (const [shipId, amount] of Object.entries(flight.sel)) {
+        if (!SAVE_UNIT_KEYS.includes(shipId) || !Number.isFinite(amount) || Number(amount) < 0) return json({ error: "Composición de flota no válida." }, 409);
+        planet.fleet[shipId] = (planet.fleet[shipId] || 0) + Number(amount);
+      }
+      flights.splice(index, 1);
+      saved.data.expFlights = flights;
+      const result = await db.batch([
+        db.prepare("UPDATE saves SET data = ?, version = version + 1, updated_at = ? WHERE user_id = ? AND version = ?")
+          .bind(JSON.stringify(saved.data), current, user.id, saved.version),
+        db.prepare("DELETE FROM expeditions WHERE id = ? AND user_id = ? AND rolled_at IS NULL AND EXISTS (SELECT 1 FROM saves WHERE user_id = ? AND version = ?)")
+          .bind(expeditionId, user.id, user.id, saved.version + 1),
+      ]);
+      if (!result[0]?.meta?.changes || !result[1]?.meta?.changes) return json({ error: "Conflicto al cancelar. Actualiza la partida e inténtalo de nuevo." }, 409);
+      return json({ok:true, action, data:JSON.stringify(saved.data), version:saved.version+1});
+    }
+    await ensureWallet(db, user.id);
+    const wallet = await db.prepare("SELECT dark FROM wallets WHERE user_id = ?").bind(user.id).first<{dark:number}>();
+    if ((wallet?.dark ?? 0) < 1) return json({error:"Necesitas 1 materia oscura para acelerar la expedición.",dark:wallet?.dark??0},409);
+    const spend = await db.prepare("UPDATE wallets SET dark = ROUND(dark - 1, 6), updated_at = ? WHERE user_id = ? AND dark >= 1")
+      .bind(current,user.id).run();
+    if (!spend.meta?.changes) return json({error:"Necesitas 1 materia oscura para acelerar la expedición.",dark:wallet?.dark??0},409);
+    const dark = (wallet?.dark ?? 0) - 1;
+    flight.endsAt = current * 1000;
+    saved.data.expFlights = flights;
+    const updated = await writePrizeSave(db,user.id,saved.data,saved.version);
+    if (!updated) {
+      const refunded = await creditDark(db,user.id,1,"Reembolso por conflicto al acelerar expedición");
+      return json({error:"No se pudo guardar la aceleración. La materia oscura fue devuelta.",dark:refunded},409);
+    }
+    await db.prepare("UPDATE expeditions SET ends_at = ? WHERE id = ? AND user_id = ? AND rolled_at IS NULL")
+      .bind(current,expeditionId,user.id).run();
+    await db.prepare("INSERT INTO dark_moves (user_id,delta,reason,balance_after,created_at) VALUES (?,?,?,?,?)")
+      .bind(user.id,-1,"Aceleración de expedición",dark,current).run();
+    return json({ok:true,action,dark,data:JSON.stringify(saved.data),version:saved.version+1});
+  }
+
   if (action !== "claim") return json({ error: "Acción no válida" }, 400);
   const expeditionId = String(body?.expeditionId ?? "");
   if (!expeditionId || expeditionId.length > 64) return json({ error: "Expedición no válida" }, 400);
