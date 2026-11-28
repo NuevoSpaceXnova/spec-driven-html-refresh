@@ -2129,7 +2129,7 @@ const fleetReturn:Route=async(request,db)=>{
   if(!moveId||moveId.length>128)return json({error:"Movimiento no válido."},400);
   const saved=await readPrizeSave(db,user.id);if(!saved)return json({error:"No se encontró la partida."},404);
   const moves=Array.isArray(saved.data.moves)?saved.data.moves:[];
-  const index=moves.findIndex((m:any)=>m&&m.id===moveId&&m.owner==="own"&&m.mission==="attack"&&m.phase==="back");
+  const index=moves.findIndex((m:any)=>m&&m.id===moveId&&m.owner==="own"&&m.phase==="back");
   if(index<0)return json({error:"La flota no está regresando."},409);
   const move=moves[index],currentMs=Date.now();
   if(Number(move.endAt)>currentMs)return json({error:"La flota todavía está regresando."},425);
