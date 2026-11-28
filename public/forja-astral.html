@@ -2229,6 +2229,7 @@ function syncEmpireResearch(){
   TECH_KEYS.forEach(k => {
     const level = worlds.reduce((n,p) => Math.max(n, Number(p.lvl && p.lvl[k]) || 0), 0);
     worlds.forEach(p => { p.lvl[k] = level; });
+    state.planets.filter(p => p.moon).forEach(p => { p.lvl[k] = 0; });
   });
 }
 function bindActive(){
