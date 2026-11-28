@@ -221,7 +221,7 @@
     isAdmin = role === 'admin';
     buttons.forEach(function (b) {
       var tab = b.getAttribute('data-tab');
-      var ok = (tab === 'ayudantes' || tab === 'reservas') ? isAdmin : sections.indexOf(tab) !== -1;
+      var ok = (tab === 'ayudantes' || tab === 'reservas') ? isAdmin : (sections.indexOf(tab) !== -1 || (tab === 'premios' && sections.indexOf('edificios') !== -1));
       b.hidden = !ok;
       document.getElementById(tab).hidden = !ok;
     });
