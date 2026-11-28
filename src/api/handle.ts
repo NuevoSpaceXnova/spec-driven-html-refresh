@@ -1432,6 +1432,8 @@ const expeditionRoll: Route = async (request, db) => {
     const flight = flights[index];
     const expedition = await db.prepare("SELECT id, ends_at, rolled_at FROM expeditions WHERE id = ? AND user_id = ?")
       .bind(expeditionId, user.id).first<{id:string;ends_at:number;rolled_at:number|null}>();
+    const originalEndsAt = Number(expedition?.ends_at);
+    const originalFlightEndsAt = Number(flight?.endsAt);
     if (!expedition || expedition.rolled_at !== null) return json({ error: "La expedición ya no está activa." }, 409);
     if(action==="accelerate"&&expedition.ends_at<=current){
       const claimRequest=new Request(request.url,{method:"POST",headers:request.headers,body:JSON.stringify({action:"accelerated-claim",expeditionId})});
@@ -1479,7 +1481,21 @@ const expeditionRoll: Route = async (request, db) => {
     const claimRequest=new Request(request.url,{method:"POST",headers:request.headers,body:JSON.stringify({action:"accelerated-claim",expeditionId})});
     const claimed=await expeditionRoll(claimRequest,db,{} as ApiEnv);
     const payload=await claimed.json().catch(()=>({}));
-    if(!claimed.ok){const refunded=await creditDark(db,user.id,1,"Reembolso por aceleración de expedición no completada");return json({error:"No se pudo completar la expedición acelerada. La materia oscura fue devuelta.",dark:refunded},claimed.status);}
+    if(!claimed.ok){
+      const latestStatus=await db.prepare("SELECT rolled_at FROM expeditions WHERE id=? AND user_id=?").bind(expeditionId,user.id).first<{rolled_at:number|null}>();
+      if(latestStatus && latestStatus.rolled_at===null){
+        const latest=await readPrizeSave(db,user.id);
+        if(latest){
+          const active=(latest.data.expFlights||[]).find((f:any)=>f?.id===expeditionId);
+          if(active){active.endsAt=originalFlightEndsAt;await writePrizeSave(db,user.id,latest.data,latest.version);}
+        }
+        await db.prepare("UPDATE expeditions SET ends_at=? WHERE id=? AND user_id=? AND rolled_at IS NULL").bind(originalEndsAt,expeditionId,user.id).run();
+        const refunded=await creditDark(db,user.id,1,"Reembolso por aceleración de expedición no completada");
+        return json({error:"No se pudo completar la expedición acelerada. La orden recuperó su tiempo original y la materia oscura fue devuelta.",dark:refunded},claimed.status);
+      }
+      const latest=await readPrizeSave(db,user.id);
+      return json({ok:true,alreadyClaimed:true,dark,data:latest?JSON.stringify(latest.data):undefined,version:latest?.version,accelerated:true},200);
+    }
     return json({...payload,dark,accelerated:true},claimed.status);
   }
 
