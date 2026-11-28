@@ -747,6 +747,19 @@ async function validateResearch(db: DB, userId: string, previous: any, next: any
   }
   for (const item of nextQ) {
     if (prevQ.some((x: any) => x && x.id === item.id && x.target === item.target)) continue;
+    const darkCost = item.target >= 6 ? 10 * (item.target - 5) : 0;
+    if (darkCost > 0) {
+      if (!Number.isInteger(item.darkSpendId) || item.darkSpendId <= 0) return "La investigación requiere un gasto válido de materia oscura.";
+      const spend = await db.prepare("SELECT delta, reason FROM dark_moves WHERE id = ? AND user_id = ? AND delta < 0")
+        .bind(item.darkSpendId, userId).first<{delta:number;reason:string}>();
+      if (!spend || spend.reason !== `Mejora · ${item.id} nivel ${item.target}` || Math.abs(spend.delta + darkCost) > 0.000001) {
+        return "No se pudo verificar el gasto obligatorio de materia oscura de la investigación.";
+      }
+      const refunded = await db.prepare("SELECT id FROM dark_moves WHERE refund_of = ?").bind(item.darkSpendId).first();
+      if (refunded) return "El gasto de materia oscura de esta investigación ya fue reembolsado.";
+    } else if (item.darkSpendId != null) {
+      return "La investigación no debe incluir un gasto de materia oscura para este nivel.";
+    }
     const base = maxResearchLevel(previous.planets || [], item.id);
     const queuedBefore = nextQ.filter((x: any) => x && x.id === item.id && x.target < item.target).length;
     if (item.target !== base + queuedBefore + 1) return "Orden de la cola de investigación no válido.";
