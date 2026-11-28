@@ -3485,31 +3485,11 @@ function resolveAttack(T, att){
 }
 
 // Ataque instantáneo desde la Galaxia: usa todas las naves móviles del planeta activo
-async function attackPlanet(id){
-  if(state.accelerating)return;
-  state.accelerating=true;
-  try{
-    const r=await fetch('/api/fleet/resolve',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'instant',target:id,planetIndex:state.active})}).catch(()=>null);
-    const d=r?await r.json().catch(()=>({})):{};
-    if(!r||!r.ok){setStatus(d.error||'El servidor no pudo resolver el ataque.',true);return;}
-    if(d.data){
-      localStorage.setItem(SAVE_KEY,d.data);
-      localStorage.setItem(cloudVerKey(),String(d.version));
-      cloudLast=d.data;
-      loadGame(d.data);
-    }
-    if(d.result){
-      pushInbox({kind:'battle',title:'Ataque · '+(d.target?.name||id)+' ('+id+')',t:state.simSec,data:null,html:resultHTML(d.result)+lootRows(d.loot||{metal:0,crystal:0,deut:0})});
-      openModal(d.result.winner==='attacker'?'Victoria en batalla':d.result.winner==='defender'?'Derrota en batalla':'Empate en batalla',`
-        <div class="field">Objetivo: ${esc(d.target?.name||id)} · ${esc(d.target?.owner||'') } · ${esc(id)}</div>
-        <div class="rows"><div><span>Escombros generados</span><span>${fmt(d.result.debris.metal)} Metal · ${fmt(d.result.debris.crystal)} Cristal</span></div></div>
-        ${lootRows(d.loot||{metal:0,crystal:0,deut:0})}`,null);
-    }
-    saveGame();
-    await pushCloud();
-    refresh();
-    setStatus('Ataque calculado y guardado por el servidor.');
-  }finally{state.accelerating=false;}
+function attackPlanet(id){
+  const c=String(id||"1:1:1").split(":").map(Number);
+  state.fleetForm={g:c[0]||1,s:c[1]||1,p:c[2]||1,mis:"attack"};
+  state.tab="fleet";
+  render();
 }
 
 // Ataque hostil al Planeta Principal: combate contra naves y defensas estacionadas
@@ -3647,7 +3627,7 @@ function galaxyTable(g, s){
     <thead><tr><th>Posición</th><th>Planeta</th><th>Jugador</th><th>Alianza</th><th>Escombros</th><th>Acciones</th></tr></thead>
     <tbody>${rows.map(p => {
       const debrisTxt = (p.debris.metal + p.debris.crystal) > 0 ? `${fmt(p.debris.metal)} M · ${fmt(p.debris.crystal)} C` : '<span class="muted">—</span>';
-      const main = p.mine ? 'Tu colonia' : p.occupied ? `<button class="btn inline" data-spy="${p.id}">Espiar</button><button class="btn inline" data-attack="${p.id}">Atacar</button>` : `<button class="btn inline" data-colonize="${p.id}">Colonizar</button>`;
+      const main = p.mine ? 'Tu colonia' : p.occupied ? `<button class="btn inline" data-spy="${p.id}">Espiar</button><button class="btn inline" data-action="fleet-prefill" data-coords="${p.id}" data-mis="attack">Atacar</button>` : `<button class="btn inline" data-colonize="${p.id}">Colonizar</button>`;
       const recy = (p.debris.metal + p.debris.crystal) > 0 ? `<button class="btn inline" data-action="fleet-prefill" data-coords="${p.id}" data-mis="recycle">Reciclar</button>` : '';
       const scan = canScan ? `<button class="btn inline" data-action="phalanx" data-coords="${p.id}">Escanear</button>` : '';
       return `
