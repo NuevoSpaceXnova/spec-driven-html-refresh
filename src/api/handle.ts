@@ -1606,6 +1606,37 @@ const researchAccelerate: Route = async (request, db) => {
   await db.prepare('UPDATE save_queue_checks SET started_at=? WHERE user_id=? AND queue_key=?').bind(current-researchSeconds(id,target)-RESEARCH_TOLERANCE_SECONDS-2,user.id,key).run();
   return json({ok:true,dark:after});
 };
+const buildAccelerate: Route = async (request, db) => {
+  const user = await currentUser(request, db);
+  if (!user) return json({error:"No autorizado"},401);
+  const body = await readJson(request);
+  const id = String(body?.id ?? "");
+  const planetIndex = Number(body?.planetIndex);
+  if (!SAVE_BUILD_KEYS.includes(id) || !Number.isInteger(planetIndex) || planetIndex < 0 || planetIndex >= 20) {
+    return json({error:"Construcción o planeta no válido."},400);
+  }
+  const saved = await db.prepare("SELECT data FROM saves WHERE user_id = ?").bind(user.id).first<{data:string}>();
+  let game:any;
+  try { game = saved ? JSON.parse(saved.data) : null; } catch { game = null; }
+  const planet = game?.planets?.[planetIndex];
+  if (!planet || !planet.queue || planet.queue.id !== id) return json({error:"Solo puedes acelerar la construcción activa."},409);
+  const key = "b:" + planetIndex, current = now();
+  const clock = await db.prepare("SELECT started_at FROM save_queue_checks WHERE user_id = ? AND queue_key = ?")
+    .bind(user.id,key).first<{started_at:number}>();
+  if (!clock) return json({error:"No se encontró el reloj de construcción."},409);
+  const seconds = saveLevelBuildSeconds(id,(planet.lvl?.[id] || 0) + 1,planet.lvl || {});
+  await ensureWallet(db,user.id);
+  const upd = await db.prepare("UPDATE wallets SET dark=ROUND(dark-1,6), updated_at=? WHERE user_id=? AND dark>=1")
+    .bind(current,user.id).run();
+  const balance = await db.prepare("SELECT dark FROM wallets WHERE user_id=?").bind(user.id).first<{dark:number}>();
+  if (!upd.meta?.changes) return json({error:"Necesitas 1 de materia oscura para acelerar.",dark:balance?.dark ?? 0},409);
+  const after = balance?.dark ?? 0;
+  await db.prepare("INSERT INTO dark_moves (user_id,delta,reason,balance_after,created_at) VALUES (?,?,?,?,?)")
+    .bind(user.id,-1,"Aceleración de construcción · "+id,after,current).run();
+  await db.prepare("UPDATE save_queue_checks SET started_at=? WHERE user_id=? AND queue_key=?")
+    .bind(current-Math.ceil(seconds/3)-2,user.id,key).run();
+  return json({ok:true,dark:after});
+};
 const ROUTES: Record<string, Route> = {
   "GET /api/wallet": walletGet,
   "POST /api/wallet/spend": walletSpend,
@@ -1613,6 +1644,7 @@ const ROUTES: Record<string, Route> = {
   "POST /api/wallet/dark/buy": walletDarkBuy,
   "POST /api/wallet/dark/refund": walletDarkRefund,
   "POST /api/research/accelerate": researchAccelerate,
+  "POST /api/build/accelerate": buildAccelerate,
   "POST /api/wallet/dark/unlock": walletDarkUnlock,
   "POST /api/vip/buy": vipBuy,
   "POST /api/expedition/roll": expeditionRoll,
