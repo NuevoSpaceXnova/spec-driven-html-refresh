@@ -2455,6 +2455,7 @@ async function processUserTimedState(db:DB,userId:string,at:number,force:boolean
  let data:any;try{data=JSON.parse(row.data);}catch{return false;}
  const cr=await db.prepare("SELECT started_at FROM save_queue_checks WHERE user_id=? AND queue_key='clock'").bind(userId).first<{started_at:number}>();
  const last=Number(cr?.started_at||row.updated_at||at),elapsed=Math.max(0,Math.min(2592000,at-last)),fromSec=at-elapsed,clocks=await timedClocks(db,userId),vipUntilMs=await vipUntilFor(db,userId);
+ await normalizeTimedQueueDisplay(db,userId,data,at,clocks,vipUntilMs);
  const exp=await db.prepare("SELECT 1 AS ok FROM expeditions WHERE user_id=? AND rolled_at IS NULL AND ends_at<=? LIMIT 1").bind(userId,at).first();
  const moveDue=(data.moves||[]).some((m:any)=>Number(m?.endAt||0)<=at*1000);
  let dueQueue=false;
