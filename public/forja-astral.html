@@ -1457,6 +1457,7 @@ function handleFase2Click(e){
       case 'res-cat': state.resCat = act.dataset.cat; render(); return;
       case 'subtab': state.shipTab = act.dataset.sub; render(); return;
       case 'build-cancel': cancelBuild(); return;
+      case 'build-cancel-item': cancelBuildItem(Number(act.dataset.i)); return;
       case 'ship-cancel': cancelShipItem(Number(act.dataset.i)); return;
       case 'qty-adj': qtyAdjust(act.dataset.id, Number(act.dataset.d) || 0, !!act.dataset.max); return;
       case 'fleet-step': syncFleetDraft(); state.fleetStep = Number(act.dataset.step); render(); return;
@@ -3203,6 +3204,23 @@ async function accelerateBuild(id){
     setStatus('Construcción completada y sincronizada con el servidor.');
   } finally { state.accelerating = false; }
 }
+async function cancelBuildItem(index){
+  const P = activePlanet();
+  if (!Number.isInteger(index) || index < 0 || index > (P.queueExtra || []).length) return;
+  if (index === 0) return cancelBuild();
+  const q = P.queueExtra[index-1];
+  if (!q) return;
+  if (q.darkSpendId && !(await walletDarkRefund(q.darkSpendId))) return;
+  const c = costOf(q.id,(P.lvl[q.id]||0)+1);
+  RES.forEach(r => { state.res[r] = Math.min(resourceCapacity(r),state.res[r]+c[r]); });
+  state.spent = Math.max(0,state.spent-c.metal-c.crystal-c.deut);
+  P.queueExtra.splice(index-1,1);
+  reflowQueue(P);
+  saveGame();
+  if (!(await pushCloud())) { await pullCloud(); setStatus('El servidor no confirmó la cancelación. Se restauró el estado guardado.',true); return; }
+  setStatus('Orden de construcción cancelada y sincronizada. Recursos reembolsados.');
+  refresh();
+}
 async function cancelBuild(){
   const P = activePlanet();
   if (!P.queue) return;
@@ -4529,7 +4547,7 @@ function buildQueuePanel(){
     <section class="panel pad">
       <h2 class="section-title" style="margin-top:0">Cola de construcción</h2>
       <p class="desc" data-bind="queueTxt" style="margin:0 0 12px"></p>
-      <button class="btn" data-action="build-cancel">Cancelar construcción</button>
+      <div data-build-queue></div>
     </section>`;
 }
 function buildStatPanels(){
@@ -5411,6 +5429,11 @@ function refreshBuildButtons(){
     }
   });
   document.querySelectorAll('[data-accelerate-build]').forEach(btn => { btn.hidden = !(q && q.id === btn.dataset.accelerateBuild); btn.disabled = !q || q.id !== btn.dataset.accelerateBuild; });
+  const buildQueueEl = document.querySelector('[data-build-queue]');
+  if (buildQueueEl) {
+    const items = [P.queue, ...(P.queueExtra || [])].filter(Boolean);
+    buildQueueEl.innerHTML = items.map((item,i) => '<div class="cc-row"><span>'+(ITEMS[item.id]?.name||item.id)+' · nivel '+((P.lvl[item.id]||0)+1)+(i===0?' · En curso':' · En espera')+'</span><button class="btn btn-sm" data-action="build-cancel-item" data-i="'+i+'">Cancelar</button></div>').join('') || '<div class="empty">No hay órdenes en cola.</div>';
+  }
   document.querySelectorAll('[data-qwrap]').forEach(w => {
     const id = w.dataset.qwrap;
     w.hidden = !(q && q.id === id);
