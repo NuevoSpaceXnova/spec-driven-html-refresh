@@ -110,3 +110,16 @@ Flujo obligatorio para cada implementación:
 5. Informar el commit, el resultado del build, el estado del despliegue y la verificación en producción. Si no se puede verificar cualquiera de estos puntos, declarar la implementación **pendiente**, explicar el bloqueo y no presentarla como terminada.
 
 No asumir que un push, un commit, una integración automática o la ausencia de errores equivale a un despliegue exitoso. No dejar implementaciones a medias ni pedir al usuario que descubra por su cuenta si la versión llegó a producción. No cambiar ni inventar credenciales de Cloudflare; usar la integración y los secretos de despliegue ya configurados.
+
+
+## Fuente de verdad para publicación: conexión directa de Cloudflare
+
+La verificación de publicación se realiza **directamente mediante la conexión de Cloudflare disponible en ChatGPT**. Esta conexión es la fuente de verdad para determinar qué versión está activa en producción.
+
+- No considerar suficiente que el cambio esté guardado, commiteado o enviado a GitHub, ni que GitHub muestre checks verdes o una integración automática.
+- Después de cada implementación, consultar Cloudflare directamente y verificar el Worker correcto, su última versión/despliegue, el estado exitoso y que el 100 % del tráfico esté asignado a la versión esperada cuando corresponda.
+- Verificar el contenido/versión publicada en Cloudflare contra el cambio realizado y probar la URL de producción y el flujo funcional afectado.
+- El cierre de cada tarea debe basarse en la evidencia de Cloudflare y de la prueba en producción. GitHub sirve para gestionar el código y el historial, no como confirmación final de publicación.
+- Si la conexión de Cloudflare no está disponible o la verificación falla, dejar la tarea como **pendiente de publicación/verificación**. Nunca afirmar que se publicó basándose solo en GitHub.
+
+**Regla permanente:** utilizar la conexión de Cloudflare para verificar directamente todas las publicaciones. Un cambio no está terminado hasta que Cloudflare confirme la versión activa y se haya comprobado el comportamiento en producción.
