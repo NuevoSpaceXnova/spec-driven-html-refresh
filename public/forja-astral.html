@@ -3114,11 +3114,14 @@ async function upgrade(id){
 // Cancela la construcción en curso y devuelve los recursos
 async function accelerateBuild(id){
   const P = activePlanet();
-  if (!P.queue || P.queue.id !== id) return;
-  if (!(await walletDarkSpend(1, 'Aceleración de construcción · ' + id))) return;
-  P.queue.end = state.simSec; P.queue.total = 0;
-  saveGame(); await pushCloud(); processQueues(); refresh();
-  setStatus('Construcción completada al instante.');
+  if (!P.queue || P.queue.id !== id || state.accelerating) return;
+  state.accelerating = true;
+  try {
+    if (!(await walletDarkSpend(1, 'Aceleración de construcción · ' + id))) return;
+    P.queue.end = state.simSec; P.queue.total = 0;
+    saveGame(); await pushCloud(); processQueues(); refresh();
+    setStatus('Construcción completada al instante.');
+  } finally { state.accelerating = false; }
 }
 async function cancelBuild(){
   const P = activePlanet();
@@ -3864,11 +3867,14 @@ function phalanxScan(id){
 
 async function accelerateAttack(id){
   const m = state.moves.find(x => x.id === id);
-  if (!m || m.owner !== 'own' || m.mission !== 'attack' || m.phase !== 'out') return;
-  if (!(await walletDarkSpend(1, 'Aceleración de ataque'))) return;
-  m.endAt = Date.now(); m.startAt = Math.min(m.startAt, m.endAt - 1);
-  saveGame(); await pushCloud(); checkMoves(); saveGame(); await pushCloud(); renderMoves(); refresh();
-  setStatus('Ataque acelerado: la flota llegó al objetivo.');
+  if (!m || m.owner !== 'own' || m.mission !== 'attack' || m.phase !== 'out' || state.accelerating) return;
+  state.accelerating = true;
+  try {
+    if (!(await walletDarkSpend(1, 'Aceleración de ataque'))) return;
+    m.endAt = Date.now(); m.startAt = Math.min(m.startAt, m.endAt - 1);
+    saveGame(); await pushCloud(); checkMoves(); saveGame(); await pushCloud(); renderMoves(); refresh();
+    setStatus('Ataque acelerado: la flota llegó al objetivo.');
+  } finally { state.accelerating = false; }
 }
 function renderMoves(){
   const boxes = document.querySelectorAll('.moves-box');
