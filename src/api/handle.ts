@@ -721,7 +721,8 @@ function serverShipBuildSeconds(id:string,quantity:number,levels:any,vip:boolean
 async function validateBuildQueue(db:DB,userId:string,previous:any,next:any):Promise<string>{
  const vip=(await vipUntilFor(db,userId))>Date.now();
  for(let i=0;i<(next.planets||[]).length;i++){
-  const old=previous.planets?.[i]||{queue:null,queueExtra:[]},p=next.planets[i];
+  const prior=previous.planets?.[i],old=prior||{queue:null,queueExtra:[]},p=next.planets[i];
+  if(!prior&&(p.queue||(p.queueExtra||[]).length))return "Guarda la nueva colonia antes de iniciar construcciones.";
   const oldItems=[old.queue,...(old.queueExtra||[])].filter(Boolean),newItems=[p.queue,...(p.queueExtra||[])].filter(Boolean);
   const same=(a:any,b:any)=>String(a.id)+"|"+String(a.total)+"|"+String(a.darkSpendId||"")===String(b.id)+"|"+String(b.total)+"|"+String(b.darkSpendId||"");
   const levels={...(p.lvl||{})};let oldCursor=0,appending=false;
@@ -741,7 +742,8 @@ async function validateBuildQueue(db:DB,userId:string,previous:any,next:any):Pro
 async function validateShipQueue(db:DB,userId:string,previous:any,next:any):Promise<string>{
  const vip=(await vipUntilFor(db,userId))>Date.now();
  for(let i=0;i<(next.planets||[]).length;i++){
-  const old=previous.planets?.[i]||{shipQueue:[]},p=next.planets[i];
+  const prior=previous.planets?.[i],old=prior||{shipQueue:[]},p=next.planets[i];
+  if(!prior&&(p.shipQueue||[]).length)return "Guarda la nueva colonia antes de iniciar fabricación.";
   const oldQueue=old.shipQueue||[],newQueue=p.shipQueue||[],same=(a:any,b:any)=>String(a.id)+"|"+String(a.n)+"|"+String(a.total)===String(b.id)+"|"+String(b.n)+"|"+String(b.total);
   let oldCursor=0,appending=false;
   for(const q of newQueue){
