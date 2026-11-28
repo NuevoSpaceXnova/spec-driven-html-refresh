@@ -721,34 +721,17 @@ function serverShipBuildSeconds(id:string,quantity:number,levels:any,vip:boolean
 async function validateShipQueue(db:DB,userId:string,previous:any,next:any):Promise<string>{
  const vip=(await vipUntilFor(db,userId))>Date.now();
  for(let i=0;i<(next.planets||[]).length;i++){
-  const old=previous.planets?.[i],p=next.planets[i],oldQueue=old?.shipQueue||[],newQueue=p.shipQueue||[];
-  const oldCounts=new Map<string,number>();
-  for(const q of oldQueue){const key=q.id+"|"+q.n+"|"+q.total;oldCounts.set(key,(oldCounts.get(key)||0)+1);}
-  for(const q of newQueue){
-   const key=q.id+"|"+q.n+"|"+q.total,seen=oldCounts.get(key)||0;
-   if(seen>0){oldCounts.set(key,seen-1);continue;}
-   const expected=serverShipBuildSeconds(q.id,q.n,p.lvl,vip);
-   if(!expected||Math.abs(Number(q.total)-expected)>1)return "El tiempo de fabricación de naves o defensas no coincide con el cálculo del servidor.";
-  }
- }
- return "";
-}
-async function validateBuildQueue(db:DB,userId:string,previous:any,next:any):Promise<string>{
- const vip=(await vipUntilFor(db,userId))>Date.now();
- for(let i=0;i<(next.planets||[]).length;i++){
   const old=previous.planets?.[i],p=next.planets[i];if(!old)continue;
-  const oldItems=[old.queue,...(old.queueExtra||[])].filter(Boolean),newItems=[p.queue,...(p.queueExtra||[])].filter(Boolean);
-  const same=(a:any,b:any)=>String(a.id)+"|"+String(a.total)+"|"+String(a.darkSpendId||"")===String(b.id)+"|"+String(b.total)+"|"+String(b.darkSpendId||"");
-  const levels={...(p.lvl||{})};let oldCursor=0,appending=false;
-  for(const q of newItems){
-   let found=-1;for(let j=oldCursor;j<oldItems.length;j++)if(same(oldItems[j],q)){found=j;break;}
+  const oldQueue=old.shipQueue||[],newQueue=p.shipQueue||[],same=(a:any,b:any)=>String(a.id)+"|"+String(a.n)+"|"+String(a.total)===String(b.id)+"|"+String(b.n)+"|"+String(b.total);
+  let oldCursor=0,appending=false;
+  for(const q of newQueue){
+   let found=-1;for(let j=oldCursor;j<oldQueue.length;j++)if(same(oldQueue[j],q)){found=j;break;}
    if(found>=0&&!appending)oldCursor=found+1;
    else{
-    if(oldItems.some((item:any)=>same(item,q)))return "No se permite reordenar construcciones que ya están en cola.";
-    appending=true;const expected=saveLevelBuildSeconds(q.id,(Number(levels[q.id])||0)+1,levels,vip);
-    if(!expected||Math.abs(Number(q.total)-expected)>1)return "El tiempo de construcción no coincide con el cálculo del servidor.";
+    if(oldQueue.some((item:any)=>same(item,q)))return "No se permite reordenar órdenes de fabricación que ya están en cola.";
+    appending=true;const expected=serverShipBuildSeconds(q.id,q.n,p.lvl,vip);
+    if(!expected||Math.abs(Number(q.total)-expected)>1)return "El tiempo de fabricación de naves o defensas no coincide con el cálculo del servidor.";
    }
-   levels[q.id]=(Number(levels[q.id])||0)+1;
   }
  }
  return "";
