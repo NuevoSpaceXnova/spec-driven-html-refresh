@@ -1275,6 +1275,7 @@ async function expeditionAction(action, expeditionId){
     localStorage.setItem(cloudVerKey(),String(d.version));
     cloudLast=d.data;
     loadGame(d.data);
+    await walletPull();
   }
   setStatus(action === 'cancel' ? 'Expedición cancelada en el servidor. Las naves regresaron al hangar.' : 'Expedición acelerada con 1 materia oscura.');
   refresh();
@@ -3715,7 +3716,7 @@ async function recallMove(id){
   const r = await fetch('/api/fleet/action',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'cancel',moveId:id})}).catch(()=>null);
   const d = r ? await r.json().catch(()=>({})) : {};
   if (!r || !r.ok) { setStatus(d.error || 'El servidor no pudo retirar la flota.',true); return; }
-  await pullCloud();
+  await pullCloud(); await walletPull();
   renderMoves(); refresh();
   setStatus('Flota retirada por el servidor. Naves y carga recuperadas.');
 }
@@ -3952,7 +3953,7 @@ async function accelerateAttack(id){
     const d = r ? await r.json().catch(()=>({})) : {};
     if (typeof d.dark === 'number') state.dark=d.dark;
     if (!r || !r.ok) { setStatus(d.error || 'El servidor no pudo acelerar el ataque.',true); return; }
-    await pullCloud();
+    await pullCloud(); await walletPull();
     checkMoves();
     saveGame();
     if (!(await pushCloud())) { await pullCloud(); setStatus('El servidor no confirmó la resolución del ataque.',true); return; }
