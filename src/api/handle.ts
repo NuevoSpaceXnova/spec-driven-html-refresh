@@ -1850,9 +1850,9 @@ const buildAccelerate: Route = async (request, db) => {
   const balance=(await db.prepare("SELECT dark FROM wallets WHERE user_id=?").bind(user.id).first<{dark:number}>())?.dark??0;
   const completedId=planet.queue.id;planet.lvl[completedId]=(Number(planet.lvl[completedId])||0)+1;
   planet.queue=(planet.queueExtra||[]).shift()||null;
-  let cursor=Number(saved.data.simSec)||0;
+  const vipUntilMs=await vipUntilFor(db,user.id);let cursor=Number(saved.data.simSec)||0,realCursor=current;
   const pending=[planet.queue,...(planet.queueExtra||[])].filter(Boolean);
-  for(const q of pending){const seconds=saveLevelBuildSeconds(q.id,(Number(planet.lvl?.[q.id])||0)+1,planet.lvl||{});q.total=seconds;q.end=cursor+Math.ceil(seconds/3);cursor=q.end;}
+  for(const q of pending){const seconds=saveLevelBuildSeconds(q.id,(Number(planet.lvl?.[q.id])||0)+1,planet.lvl||{},vipUntilMs>realCursor*1000);q.total=seconds;realCursor+=Math.ceil(seconds/3);q.end=cursor+Math.max(0,realCursor-current);cursor=q.end;}
   if(!pending.length)delete planet.queueExtra;
   if(!(await writePrizeSave(db,user.id,saved.data,saved.version))){const refunded=await creditDark(db,user.id,1,"Reembolso por conflicto al acelerar construcción");return json({error:"No se pudo completar la construcción. La materia oscura fue devuelta.",dark:refunded},409);}
   if(planet.queue)await db.prepare("INSERT INTO save_queue_checks(user_id,queue_key,started_at) VALUES(?,?,?) ON CONFLICT(user_id,queue_key) DO UPDATE SET started_at=excluded.started_at").bind(user.id,"b:"+planetIndex,current).run();
@@ -2377,18 +2377,17 @@ async function processUserTimedState(db:DB,userId:string,at:number,force:boolean
  const row=await db.prepare("SELECT data,version,updated_at FROM saves WHERE user_id=?").bind(userId).first<{data:string;version:number;updated_at:number}>();if(!row)return false;
  let data:any;try{data=JSON.parse(row.data);}catch{return false;}
  const cr=await db.prepare("SELECT started_at FROM save_queue_checks WHERE user_id=? AND queue_key='clock'").bind(userId).first<{started_at:number}>();
- const last=Number(cr?.started_at||row.updated_at||at),elapsed=Math.max(0,Math.min(2592000,at-last)),fromSec=at-elapsed,clocks=await timedClocks(db,userId);
+ const last=Number(cr?.started_at||row.updated_at||at),elapsed=Math.max(0,Math.min(2592000,at-last)),fromSec=at-elapsed,clocks=await timedClocks(db,userId),vipUntilMs=await vipUntilFor(db,userId);
  const exp=await db.prepare("SELECT 1 AS ok FROM expeditions WHERE user_id=? AND rolled_at IS NULL AND ends_at<=? LIMIT 1").bind(userId,at).first();
  const moveDue=(data.moves||[]).some((m:any)=>Number(m?.endAt||0)<=at*1000);
  let dueQueue=false;
  for(let i=0;i<(data.planets||[]).length;i++){const p=data.planets[i],b=clocks.get("b:"+i),ship=clocks.get("s:"+i);
-  if(p.queue&&b!=null&&b+Math.ceil(saveLevelBuildSeconds(p.queue.id,(Number(p.lvl?.[p.queue.id])||0)+1,p.lvl||{},(await vipUntilFor(db,userId))>b*1000)/3)<=at)dueQueue=true;
+  if(p.queue&&b!=null&&b+Math.ceil(saveLevelBuildSeconds(p.queue.id,(Number(p.lvl?.[p.queue.id])||0)+1,p.lvl||{},vipUntilMs>b*1000)/3)<=at)dueQueue=true;
   if(p.shipQueue?.length&&ship!=null&&ship+Math.max(1,Math.ceil(Number(p.shipQueue[0].total)||1))<=at)dueQueue=true;
  }
  const firstResearch=data.resQueue?.[0];if(firstResearch){const start=clocks.get(researchQueueKey(firstResearch.id,firstResearch.target));if(start!=null&&start+researchSeconds(firstResearch.id,firstResearch.target)<=at)dueQueue=true;}
  if(!force&&!dueQueue&&!exp&&!moveDue)return false;
  if(force&&elapsed===0&&!dueQueue&&!exp&&!moveDue)return false;
- const vipUntilMs=await vipUntilFor(db,userId);
  advanceTimedQueuesChronologically(data,clocks,fromSec,at,vipUntilMs);
  await normalizeTimedQueueDisplay(db,userId,data,at,clocks,vipUntilMs);
  const dataText=JSON.stringify(data),nextVersion=row.version+1;
@@ -2414,7 +2413,7 @@ async function processUserTimedState(db:DB,userId:string,at:number,force:boolean
 }
 async function dueTimedWork(db:DB,userId:string,at:number):Promise<boolean>{
  const row=await db.prepare("SELECT data FROM saves WHERE user_id=?").bind(userId).first<{data:string}>();if(!row)return false;let d:any;try{d=JSON.parse(row.data);}catch{return false;}
- const c=await timedClocks(db,userId);
+ const c=await timedClocks(db,userId),vipUntilMs=await vipUntilFor(db,userId);
  for(let i=0;i<(d.planets||[]).length;i++){const p=d.planets[i],b=c.get("b:"+i),s=c.get("s:"+i);
   if(p.queue&&b!=null&&b+Math.ceil(saveLevelBuildSeconds(p.queue.id,(Number(p.lvl?.[p.queue.id])||0)+1,p.lvl||{},vipUntilMs>b*1000)/3)<=at)return true;
   if(p.shipQueue?.length&&s!=null&&s+Math.max(1,Math.ceil(Number(p.shipQueue[0].total)||1))<=at)return true;
