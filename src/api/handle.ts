@@ -700,7 +700,7 @@ function validateGrowth(previous: any, next: any, elapsed: number): string {
     const production = {
       metal:(30 + 30 * pw(l.mm)) * bonus,
       crystal:(15 + 20 * pw(l.mc)) * bonus,
-      deuterium:(12 * pw(l.ds)) * (1 + 0.05 * l.cm) * bonus - (10 * pw(l.fus)),
+      deut:(12 * pw(l.ds)) * (1 + 0.05 * l.cm) * bonus - (10 * pw(l.fus)),
     };
     const oldStock = {metal:old.res.metal, crystal:old.res.crystal, deut:old.res.deut};
     for (const resource of resources) {
