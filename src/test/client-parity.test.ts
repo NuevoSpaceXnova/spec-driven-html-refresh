@@ -1,0 +1,105 @@
+// Paridad cliente/servidor: lee las cifras de public/forja-astral.html y las compara con las funciones
+// reales del servidor. Si alguien cambia un coste o un tiempo en un solo lado, esta prueba falla.
+import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import {
+  saveBuildingCost, saveLevelBuildSeconds, researchCostFor, researchSeconds, serverShipBuildSeconds, SAVE_SHIP_COSTS,
+} from "../api/handle";
+
+const html = readFileSync(resolve(process.cwd(), "public/forja-astral.html"), "utf8");
+type Costs = { metal: number; crystal: number; deut: number };
+const RES = ["metal", "crystal", "deut"] as const;
+
+// ITEMS del cliente: cost:{metal:fl(base,mult), ...} con cada coste ×10 (costOf).
+const items = new Map<string, { view: string; fl: Record<string, [number, number]> }>();
+for (const [, name = "", view = "", body = ""] of html.matchAll(/^\s*(\w+):\s*\{view:'(\w+)'[^\n]*?cost:\{([^}]*)\}/gm)) {
+  const fl: Record<string, [number, number]> = {};
+  for (const [, res = "", base = "0", mult = "1"] of body.matchAll(/(metal|crystal|deut):fl\((\d+),([\d.]+)\)/g)) fl[res] = [Number(base), Number(mult)];
+  items.set(name, { view, fl });
+}
+const buildingIds = [...items].filter(([, v]) => ["resources", "facilities", "moon"].includes(v.view)).map(([k]) => k);
+const researchIds = [...items].filter(([, v]) => v.view === "research").map(([k]) => k);
+const clientCost = (id: string, n: number): Costs => {
+  const fl = items.get(id)!.fl;
+  const out: Costs = { metal: 0, crystal: 0, deut: 0 };
+  for (const r of RES) if (fl[r]) out[r] = Math.floor(fl[r][0] * Math.pow(fl[r][1], n - 1)) * 10;
+  return out;
+};
+
+// SHIPS del cliente: cost:{metal:..., crystal:..., deut:...} literal.
+const shipsStart = html.indexOf("const SHIPS = {");
+const shipsBody = html.slice(shipsStart, html.indexOf("\n};", shipsStart));
+const clientShips = new Map<string, Costs>();
+for (const [, name = "", body = ""] of shipsBody.matchAll(/\n\s*(\w+):\s*\{name:[^\n]*?cost:\{([^}]*)\}/g)) {
+  const c: Costs = { metal: 0, crystal: 0, deut: 0 };
+  for (const kv of body.split(",")) {
+    const [k, v] = kv.split(":").map((x) => x.trim());
+    if (k && (RES as readonly string[]).includes(k)) c[k as keyof Costs] = Number(v);
+  }
+  clientShips.set(name, c);
+}
+
+// Tiempo base de investigación del cliente (minutos).
+const baseBody = html.match(/const RESEARCH_BASE_MIN\s*=\s*\{([^}]*)\}/)?.[1] ?? "";
+const researchBase: Record<string, number> = Object.fromEntries([...baseBody.matchAll(/(\w+):\s*([\d.]+)/g)].map(([, k = "", v = "0"]) => [k, Number(v)]));
+
+describe("paridad cliente/servidor: extracción", () => {
+  it("encuentra todas las entradas del cliente (si no, la prueba sería vacía)", () => {
+    expect(buildingIds.length).toBeGreaterThanOrEqual(17);
+    expect(researchIds.length).toBeGreaterThanOrEqual(13);
+    expect(clientShips.size).toBeGreaterThanOrEqual(23);
+    expect(Object.keys(researchBase).length).toBeGreaterThanOrEqual(13);
+  });
+});
+
+describe("paridad cliente/servidor: costes", () => {
+  it("edificios: coste de cada nivel 1 a 8 igual que el cliente", () => {
+    for (const id of buildingIds) for (let n = 1; n <= 8; n++) {
+      expect({ id, n, cost: saveBuildingCost(id, n) }).toEqual({ id, n, cost: clientCost(id, n) });
+    }
+  });
+  it("investigación: coste de cada nivel 1 a 8 igual que el cliente", () => {
+    for (const id of researchIds) for (let n = 1; n <= 8; n++) {
+      expect({ id, n, cost: researchCostFor(id, n) }).toEqual({ id, n, cost: clientCost(id, n) });
+    }
+  });
+  it("naves y defensas: coste por unidad igual que el cliente", () => {
+    expect(Object.fromEntries(Object.entries(SAVE_SHIP_COSTS).map(([k, v]) => [k, { metal: v[0], crystal: v[1], deut: v[2] }])))
+      .toEqual(Object.fromEntries(clientShips));
+  });
+});
+
+describe("paridad cliente/servidor: tiempos", () => {
+  // Misma fórmula que buildSeconds() del cliente.
+  const clientBuildSec = (id: string, n: number, lvl: any, vip: boolean) => {
+    const c = clientCost(id, n);
+    const base = (c.metal + c.crystal) / (2500 * (1 + (lvl.rf || 0))) * 3600;
+    return Math.max(5, Math.ceil(base * Math.pow(0.5, lvl.nan || 0) * (1 - 0.02 * (lvl.gv || 0)) / (vip ? 1.5 : 1)));
+  };
+  it("edificios: tiempo de nivel igual que el cliente (investigación, nanobots, gravitón, VIP)", () => {
+    for (const id of buildingIds) for (const n of [1, 2, 4]) for (const lvl of [{}, { rf: 3, nan: 2, gv: 5 }])
+      for (const vip of [false, true]) {
+        expect({ id, n, lvl, vip, sec: saveLevelBuildSeconds(id, n, lvl, vip) })
+          .toEqual({ id, n, lvl, vip, sec: clientBuildSec(id, n, lvl, vip) });
+      }
+  });
+  // Misma fórmula que shipBuildSeconds() del cliente.
+  const clientShipSec = (id: string, n: number, sy: number, vip: boolean) => {
+    const s = clientShips.get(id)!;
+    const unit = (s.metal + s.crystal) / (0.7 * (1 + 0.5 * ((sy || 1) - 1)));
+    return Math.max(10, Math.round(unit / (vip ? 1.5 : 1))) * n;
+  };
+  it("naves y defensas: tiempo de fabricación igual que el cliente", () => {
+    for (const id of clientShips.keys()) for (const n of [1, 3, 100]) for (const sy of [1, 2, 5]) for (const vip of [false, true]) {
+      expect({ id, n, sy, vip, sec: serverShipBuildSeconds(id, n, { sy }, vip) })
+        .toEqual({ id, n, sy, vip, sec: clientShipSec(id, n, sy, vip) });
+    }
+  });
+  it("investigación: tiempo de cada nivel igual que el cliente", () => {
+    for (const id of researchIds) for (let t = 1; t <= 6; t++) {
+      const cliente = Math.round((researchBase[id] as number) * 60 * Math.pow(1.5, t - 1));
+      expect({ id, t, sec: researchSeconds(id, t) }).toEqual({ id, t, sec: cliente });
+    }
+  });
+});

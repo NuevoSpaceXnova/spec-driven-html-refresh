@@ -1,3 +1,4 @@
+import { BUILDING_COSTS, RESEARCH_COSTS, SHIP_COSTS, levelCost } from "../shared/balance";
 // Rutas /api de cuentas y sesiones (fase 5, parte 1). Usa la base D1 con el nombre "DB".
 
 const ITER = 100000; // máximo permitido por Cloudflare para PBKDF2
@@ -447,32 +448,17 @@ function clipSaveResources(data: any): boolean {
   return normalized;
 }
 export function saveBuildingCost(id: string, level: number): {metal:number; crystal:number; deut:number} {
-  const costs: Record<string,[number,number,number,number]> = {
-    mm:[60,15,0,1.5], mc:[48,24,0,1.6], ds:[225,75,0,1.5], sol:[75,30,0,1.5],
-    sm:[1000,250,0,1.6], sc:[1000,500,0,1.6], tk:[1000,1000,0,1.6],
-    rf:[400,120,0,1.5], sy:[400,200,0,1.5], lab:[200,400,0,1.6],
-    fus:[900,360,180,1.8], nan:[1000,300,200,2], ter:[0,50000,100000,2], silo:[20000,20000,0,2],
-    lb:[20000,40000,20000,2], ph:[10000,20000,0,2], jg:[200000,100000,100000,2],
-  };
-  const c = costs[id];
+  const c = BUILDING_COSTS[id];
   if (!c) return {metal:0, crystal:0, deut:0};
   // Igual que el cliente (costOf): cada coste se redondea por nivel y después se multiplica por 10 (edificios ×10).
   const f = Math.pow(c[3], level - 1);
   return {metal:Math.floor(c[0]*f)*10, crystal:Math.floor(c[1]*f)*10, deut:Math.floor(c[2]*f)*10};
 }
 export function saveLevelBuildSeconds(id: string, targetLevel: number, levels: any, vip = false): number {
-  const costs: Record<string, [number,number,number]> = {
-    mm:[60,15,1.5], mc:[48,24,1.6], ds:[225,75,1.5], sol:[75,30,1.5],
-    sm:[1000,250,1.6], sc:[1000,500,1.6], tk:[1000,1000,1.6],
-    rf:[400,120,1.5], sy:[400,200,1.5], lab:[200,400,1.6],
-    fus:[900,360,1.8], nan:[1000,300,2], ter:[0,50000,2], silo:[20000,20000,2],
-    lb:[20000,40000,2], ph:[10000,20000,2], jg:[200000,100000,2],
-  };
-  const c = costs[id];
+  const c = BUILDING_COSTS[id];
   if (!c) return 0;
-  // Igual que el cliente (buildSeconds): coste por nivel con ×10 de edificios antes de calcular el tiempo.
-  const metal = Math.floor(c[0] * Math.pow(c[2], targetLevel - 1)) * 10;
-  const crystal = Math.floor(c[1] * Math.pow(c[2], targetLevel - 1)) * 10;
+  const metal = levelCost(c[0], c[3], targetLevel);
+  const crystal = levelCost(c[1], c[3], targetLevel);
   const base = (metal + crystal) / (2500 * (1 + (levels.rf || 0))) * 3600;
   return Math.max(5, Math.ceil(base * Math.pow(0.5, levels.nan || 0) * (1 - 0.02 * (levels.gv || 0)) / (vip ? 1.5 : 1)));
 }
@@ -593,12 +579,12 @@ function firstSaveIsFresh(data: any): boolean {
 // Investigación del imperio: tiempo fijo en nivel 1 (minutos); cada nivel nuevo tarda 1,5 veces más (decidido).
 const RESEARCH_IDS = ["en","cm","bl","es","cp","ap","lz","io","pl","im","hd","hy","gv"];
 const RESEARCH_BASE_MIN: Record<string, number> = { en:10, cm:10, bl:15, es:10, cp:12, ap:60, lz:15, io:25, pl:60, im:30, hd:45, hy:90, gv:120 };
-// Coste de investigación por nivel (metal, cristal, deuterio, factor). Compartido por validación y cron.
-const RESEARCH_COSTS: Record<string,[number,number,number,number]> = {
-  en:[0,800,400,2], cm:[400,0,600,2], bl:[1000,0,0,2], es:[200,1000,200,2],
-  cp:[0,400,600,2], ap:[4000,8000,4000,1.75], lz:[200,100,0,2], io:[300,400,0,2],
-  pl:[2000,4000,1000,2], im:[800,0,400,2], hd:[1500,800,600,2], hy:[4000,4000,2000,2], gv:[0,20000,10000,2],
-};
+// Coste de investigación de un nivel, igual que costOf() del cliente (×10).
+export function researchCostFor(id: string, target: number): {metal:number; crystal:number; deut:number} | null {
+  const c = RESEARCH_COSTS[id];
+  if (!c) return null;
+  return {metal: levelCost(c[0], c[3], target), crystal: levelCost(c[1], c[3], target), deut: levelCost(c[2], c[3], target)};
+}
 const RESEARCH_TOLERANCE_SECONDS = 60;
 export function researchSeconds(id: string, target: number): number {
   return Math.round(RESEARCH_BASE_MIN[id] * 60 * Math.pow(1.5, target - 1));
@@ -810,12 +796,9 @@ async function purgeInvalidDarkQueue(db: DB, userId: string, data: any, clocks: 
     if (ok) { keptR.push(q); continue; }
     researchDropped = true;
     clocks.delete(researchQueueKey(q.id, target));
-    const c = RESEARCH_COSTS[q.id];
+    const rc = researchCostFor(q.id, target);
     const planet = data.planets?.[Math.max(0, Math.min((data.planets?.length || 1) - 1, Number(data.active) || 0))];
-    if (c && planet) {
-      const f = Math.pow(c[3], target - 1);
-      credit(planet, { metal: Math.floor(c[0] * f), crystal: Math.floor(c[1] * f), deut: Math.floor(c[2] * f) });
-    }
+    if (rc && planet) credit(planet, rc);
   }
   if (researchDropped) {
     if (keptR[0] && keptR[0] !== rq[0]) clocks.set(researchQueueKey(keptR[0].id, Number(keptR[0].target)), at);
@@ -824,15 +807,7 @@ async function purgeInvalidDarkQueue(db: DB, userId: string, data: any, clocks: 
   }
   return changed;
 }
-// Coste de naves y defensas [metal, cristal, deuterio] por unidad. Igual que el cliente (SHIPS.cost, ya ×5).
-// Única fuente para validar gastos y reembolsos; antes había dos tablas con el factor ×5 aplicado otra vez.
-export const SAVE_SHIP_COSTS: Record<string,[number,number,number]> = {
-  nc:[2000,2000,0], ng:[6000,6000,0], cz:[3000,1000,0], ch:[6000,4000,0], cr:[20000,7000,2000],
-  bt:[45000,15000,0], ac:[30000,40000,15000], bm:[50000,25000,15000], de:[60000,50000,15000], dr:[5000000,4000000,1000000],
-  rc:[10000,6000,2000], sp:[0,1000,0], co:[10000,20000,10000], sat:[0,2000,500],
-  lm:[2000,0,0], ll:[1500,500,0], lg:[6000,2000,0], gc:[20000,15000,2000], ci:[2000,6000,0],
-  cpl:[50000,50000,30000], cs:[0,20000,0], cg:[20000,20000,2000], mi:[12500,0,2500],
-};
+export const SAVE_SHIP_COSTS = SHIP_COSTS;
 function validateGrowth(previous: any, next: any, elapsed: number): string {
   const oldPlanets = previous.planets || [];
   if (next.planets.length < oldPlanets.length) return "No se permite eliminar planetas desde el guardado.";
@@ -859,7 +834,6 @@ function validateGrowth(previous: any, next: any, elapsed: number): string {
       }
     }
   }
-  const researchCosts = RESEARCH_COSTS;
   const shipCosts = SAVE_SHIP_COSTS;
   const resources = ["metal","crystal","deut"] as const;
   const spend = next.planets.map(() => ({metal:0, crystal:0, deut:0}));
@@ -872,10 +846,9 @@ function validateGrowth(previous: any, next: any, elapsed: number): string {
   const researchPlanet = Math.max(0, Math.min(next.planets.length - 1, Number.isInteger(next.active) ? next.active : 0));
   for (const item of (next.resQueue || [])) {
     if (queuedBefore.has(`${item.id}:${item.target}`)) continue;
-    const c = researchCosts[item.id];
-    if (!c) continue;
-    const factor = Math.pow(c[3], item.target - 1);
-    add(spend[researchPlanet], {metal:Math.floor(c[0]*factor), crystal:Math.floor(c[1]*factor), deut:Math.floor(c[2]*factor)});
+    const rc = researchCostFor(item.id, Number(item.target));
+    if (!rc) continue;
+    add(spend[researchPlanet], rc);
   }
   for (let i = 0; i < next.planets.length; i++) {
     const p = next.planets[i], old = oldPlanets[i];
@@ -937,9 +910,8 @@ function validateGrowth(previous: any, next: any, elapsed: number): string {
   }
   return "";
 }
-function serverShipBuildSeconds(id:string,quantity:number,levels:any,vip:boolean):number{
- const costs:Record<string,[number,number]>={nc:[2000,2000],ng:[6000,6000],cz:[3000,1000],ch:[6000,4000],cr:[20000,7000],bt:[45000,15000],ac:[30000,40000],bm:[50000,25000],de:[60000,50000],dr:[5000000,4000000],rc:[10000,6000],sp:[0,1000],co:[10000,20000],sat:[0,2000],lm:[2000,0],ll:[1500,500],lg:[6000,2000],gc:[20000,15000],ci:[2000,6000],cpl:[50000,50000],cs:[0,20000],cg:[20000,20000],mi:[12500,0]};
- const cost=costs[id];if(!cost)return 0;
+export function serverShipBuildSeconds(id:string,quantity:number,levels:any,vip:boolean):number{
+ const cost=SHIP_COSTS[id];if(!cost)return 0;
  const unit=(cost[0]+cost[1])/(.7*(1+.5*(Math.max(1,Number(levels?.sy)||1)-1)));
  return Math.max(10,Math.round(unit/(vip?1.5:1)))*quantity;
 }

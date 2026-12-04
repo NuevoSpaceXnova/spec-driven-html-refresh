@@ -100,6 +100,9 @@ No te detengas a preguntar por detalles que el código ya responde.
 - Base de datos: D1 `xnova-evolution`, binding `DB`. Tablas: `users`, `wallets`,
   `wallet_moves`, `saves`, `sessions`, `assistant_permissions`, `vip`, `reserves`.
 - API: `src/api/handle.ts`, rutas `/api/*` desde `src/server.ts`.
+- Costes y tiempos de edificios, investigación y naves: fuente única en `src/shared/balance.ts` (usada por el servidor).
+  `src/test/client-parity.test.ts` lee `public/forja-astral.html` y falla si el cliente tiene otra cifra. Si cambias un coste,
+  cámbialo en el servidor y en el cliente a la vez; la prueba indicará cualquier diferencia.
 - El juego también responde directo en `/forja-astral.html`; `/` es la app que lo enmarca.
 - La copia del navegador (`localStorage`) es solo caché: la partida vive en `saves`.
 - Local se usa `npm`; el despliegue usa `bun`. Los dos funcionan.
