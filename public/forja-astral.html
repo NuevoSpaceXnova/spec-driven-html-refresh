@@ -1090,7 +1090,6 @@ const state = {
   tab:'overview',
   cloudReady:false,
   speed:1,
-  testMode:false,
   vipUntil:0,
   dark:0,
   dmShips:{},
@@ -1148,7 +1147,7 @@ let SAVE_KEY = saveKeyFor(currentUser());
 function saveGame(){
   try {
     const planetsForSave = state.planets.map(p => ({...p, res:{...p.res, token:state.token}}));
-    localStorage.setItem(SAVE_KEY, JSON.stringify({v:2, expFlights:state.expFlights, resQueue:state.resQueue, token:state.token, planets:planetsForSave, active:state.active, moves:state.moves, inbox:state.inbox, market:state.market, galaxy:state.galaxy, debris:state.debris, speed:state.speed, testMode:state.testMode, vipUntil:state.vipUntil,dark:state.dark,dmShips:state.dmShips,animOff:state.animOff, accountLevel:state.accountLevel, seasonMax:state.seasonMax, seasonStart:state.seasonStart, levelPts:state.levelPts, levelSince:state.levelSince, simSec:state.simSec, spent:state.spent, daily:state.daily, expLog:state.expLog, alliance:state.alliance, alliances:state.alliances, ranking:state.ranking, profile:state.profile, wallet:state.wallet, txs:state.txs, officers:state.officers, empireClass:state.empireClass, vacation:state.vacation, prod:state.prod, stats:state.stats, referrals:state.referrals}));
+    localStorage.setItem(SAVE_KEY, JSON.stringify({v:2, expFlights:state.expFlights, resQueue:state.resQueue, token:state.token, planets:planetsForSave, active:state.active, moves:state.moves, inbox:state.inbox, market:state.market, galaxy:state.galaxy, debris:state.debris, speed:state.speed, vipUntil:state.vipUntil,dark:state.dark,dmShips:state.dmShips,animOff:state.animOff, accountLevel:state.accountLevel, seasonMax:state.seasonMax, seasonStart:state.seasonStart, levelPts:state.levelPts, levelSince:state.levelSince, simSec:state.simSec, spent:state.spent, daily:state.daily, expLog:state.expLog, alliance:state.alliance, alliances:state.alliances, ranking:state.ranking, profile:state.profile, wallet:state.wallet, txs:state.txs, officers:state.officers, empireClass:state.empireClass, vacation:state.vacation, prod:state.prod, stats:state.stats, referrals:state.referrals}));
     queueCloud();
     return true;
   } catch (err) { return false; }
@@ -1354,7 +1353,6 @@ function loadGame(override){
     if (d.market) state.market = d.market;
     if (d.galaxy) state.galaxy = {g:d.galaxy.g || 1, s:d.galaxy.s || 1, looted:d.galaxy.looted || {}, colonies:d.galaxy.colonies || {}, dmg:d.galaxy.dmg || {}};
     if (d.debris) state.debris = d.debris;
-    state.testMode = false; // modo prueba retirado
     state.vipUntil = typeof d.vipUntil === 'number' ? d.vipUntil : 0;
     state.dark = typeof d.dark === 'number' ? d.dark : 0;
     state.dmShips = d.dmShips && typeof d.dmShips === 'object' ? d.dmShips : {};
@@ -1430,7 +1428,6 @@ function handleFase2Click(e){
       case 'post-msg': postMessage(); return;
       case 'claim-tribute': claimTribute(); return;
       case 'leave-alliance': leaveAlliance(); return;
-      case 'send-test': sendTestFleet(); return;
       case 'sim-from-report': simFromReport(act); return;
       case 'run-sim': runSim(); return;
       case 'clear-sim': clearSim(); return;
@@ -1448,7 +1445,6 @@ function handleFase2Click(e){
       case 'save-profile': saveProfile(); return;
       case 'rename-planet': renamePlanet(); return;
       case 'toggle-vacation': toggleVacation(); return;
-      case 'toggle-test-mode': toggleTestMode(); return;
       case 'open-vip': openVip(); return;
       case 'buy-vip': buyVip(); return;
       case 'buy-dark': buyDark(Number(act.dataset.usd)); return;
@@ -1483,7 +1479,6 @@ function handleFase2Click(e){
         }
         return;
       }
-      case 'sim-moon': simMoonDebug(); return;
       case 'phalanx': phalanxScan(act.dataset.coords); return;
       case 'fleet-prefill': {
         const c = (act.dataset.coords || '1:1:1').split(':').map(Number);
@@ -2751,11 +2746,6 @@ async function buyVip(){
   closeModal();
   render();
 }
-function toggleTestMode(){
-  state.testMode = !state.testMode;
-  if (!state.testMode) state.speed = 1;
-  render();
-}
 function exportSave(){
   if (!saveGame()) return setStatus('No se pudo generar la partida: el almacenamiento no está disponible.', true);
   const raw = localStorage.getItem(SAVE_KEY) || '{}';
@@ -3327,14 +3317,6 @@ function createMoon(idx){
   renderPlanetSelect();
   return true;
 }
-// Prueba manual: forma una luna en el planeta activo
-function simMoonDebug(){
-  const P = activePlanet();
-  if (P.moon) return setStatus('Las lunas no pueden orbitar otra luna.', true);
-  if (!createMoon(state.active)) return setStatus('Este planeta ya tiene una luna.', true);
-  setStatus('¡Formación de luna simulada! Nueva luna en órbita de ' + P.name.split(' [')[0] + '.');
-  refresh();
-}
 
 function addDebris(id, d){
   const D = state.debris[id] = state.debris[id] || {metal:0, crystal:0};
@@ -3674,17 +3656,6 @@ function simulateIncoming(){
   const fleet = {nc:3 + Math.floor(Math.random() * 5), cz:10 + Math.floor(Math.random() * 16), cr:2 + Math.floor(Math.random() * 5), sp:0, co:0};
   addMove({id:moveId(), owner:'enemy', rival:rivalPick(), label:'Flota hostil → Planeta Principal', planet:0, startAt:now, endAt:now + 45000, fleet});
   setStatus('Alerta: flota hostil detectada. Llega en 45 s.', true);
-  refresh();
-}
-function sendTestFleet(){
-  if (state.moves.filter(m => m.owner === 'own').length >= maxFleets()) return setStatus('Límite de flotas simultáneas alcanzado (' + maxFleets() + ').', true);
-  const f = {};
-  let total = 0;
-  MOVE_SHIPS.forEach(k => { const n = state.fleet[k] || 0; if (n > 0){ f[k] = n; total += n; state.fleet[k] = 0; } });
-  if (!total) return setStatus('No hay naves en el hangar de este planeta.', true);
-  const now = Date.now();
-  addMove({id:moveId(), owner:'own', label:'Flota de prueba · Órbita de patrulla', planet:state.active, startAt:now, endAt:now + 60000, fleet:f});
-  setStatus('Flota enviada. Regresará en 60 s o puedes retirarla antes.');
   refresh();
 }
 // Devuelve naves y carga al planeta de origen
@@ -5230,9 +5201,6 @@ function viewFleet(){
     <section class="panel pad" style="margin-top:16px">
       <h2 class="section-title" style="margin-top:0">Movimientos de flota</h2>
       <div class="moves-box form-stack"></div>
-      <div class="inline-form" style="margin-top:12px">
-        ${P.moon ? '' : '<button class="btn inline" data-action="sim-moon">Simular Formación de Luna</button>'}
-      </div>
     </section>`;
 }
 
