@@ -21,6 +21,32 @@ const ROOT = process.cwd();
 const LEVEL_KEYS = ["mm","mc","ds","sol","sm","sc","tk","rf","sy","lab","fus","nan","ter","silo","lb","ph","jg","en","cm","bl","es","cp","ap","lz","io","pl","im","hd","hy","gv"];
 const UNIT_KEYS = ["nc","ng","cz","ch","cr","bt","ac","bm","de","dr","rc","sp","co","sat","lm","ll","lg","gc","ci","cpl","cs","cg","mi"];
 
+// Regresión: el servidor debe calcular costes y tiempos de edificios igual que el cliente (costOf / buildSeconds).
+// Los valores esperados vienen de la fórmula del cliente, no de la función del servidor, para que la prueba
+// detecte si los dos divergen (antes el servidor no aplicaba el ×10 y rechazaba cualquier mejora con 409).
+describe("coste y tiempo de edificios igual que el cliente", () => {
+  it("mina de metal nivel 1: 600 metal, 150 cristal, 1080 s", () => {
+    expect(saveBuildingCost("mm", 1)).toEqual({ metal: 600, crystal: 150, deut: 0 });
+    expect(saveLevelBuildSeconds("mm", 1, {}, false)).toBe(1080);
+  });
+  it("mina de metal nivel 6: 4550 metal, 1130 cristal, 8180 s", () => {
+    expect(saveBuildingCost("mm", 6)).toEqual({ metal: 4550, crystal: 1130, deut: 0 });
+    expect(saveLevelBuildSeconds("mm", 6, {}, false)).toBe(8180);
+  });
+  it("mina de cristal nivel 3: 1220 metal, 610 cristal, 2636 s", () => {
+    expect(saveBuildingCost("mc", 3)).toEqual({ metal: 1220, crystal: 610, deut: 0 });
+    expect(saveLevelBuildSeconds("mc", 3, {}, false)).toBe(2636);
+  });
+  it("laboratorio nivel 4 con Robótica 2: 8190 metal, 16380 cristal, 11794 s", () => {
+    expect(saveBuildingCost("lab", 4)).toEqual({ metal: 8190, crystal: 16380, deut: 0 });
+    expect(saveLevelBuildSeconds("lab", 4, { rf: 2 }, false)).toBe(11794);
+  });
+  it("reactor de fusión nivel 2 cobra deuterio ×10 y el tiempo usa solo metal y cristal", () => {
+    expect(saveBuildingCost("fus", 2)).toEqual({ metal: 16200, crystal: 6480, deut: 3240 });
+    expect(saveLevelBuildSeconds("fus", 2, {}, false)).toBe(32660);
+  });
+});
+
 // ---------- Adaptador D1 sobre node:sqlite ----------
 function makeEnv() {
   const raw = new DatabaseSync(":memory:");

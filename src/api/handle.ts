@@ -456,8 +456,9 @@ export function saveBuildingCost(id: string, level: number): {metal:number; crys
   };
   const c = costs[id];
   if (!c) return {metal:0, crystal:0, deut:0};
+  // Igual que el cliente (costOf): cada coste se redondea por nivel y después se multiplica por 10 (edificios ×10).
   const f = Math.pow(c[3], level - 1);
-  return {metal:Math.floor(c[0]*f), crystal:Math.floor(c[1]*f), deut:Math.floor(c[2]*f)};
+  return {metal:Math.floor(c[0]*f)*10, crystal:Math.floor(c[1]*f)*10, deut:Math.floor(c[2]*f)*10};
 }
 export function saveLevelBuildSeconds(id: string, targetLevel: number, levels: any, vip = false): number {
   const costs: Record<string, [number,number,number]> = {
@@ -469,8 +470,9 @@ export function saveLevelBuildSeconds(id: string, targetLevel: number, levels: a
   };
   const c = costs[id];
   if (!c) return 0;
-  const metal = Math.floor(c[0] * Math.pow(c[2], targetLevel - 1));
-  const crystal = Math.floor(c[1] * Math.pow(c[2], targetLevel - 1));
+  // Igual que el cliente (buildSeconds): coste por nivel con ×10 de edificios antes de calcular el tiempo.
+  const metal = Math.floor(c[0] * Math.pow(c[2], targetLevel - 1)) * 10;
+  const crystal = Math.floor(c[1] * Math.pow(c[2], targetLevel - 1)) * 10;
   const base = (metal + crystal) / (2500 * (1 + (levels.rf || 0))) * 3600;
   return Math.max(5, Math.ceil(base * Math.pow(0.5, levels.nan || 0) * (1 - 0.02 * (levels.gv || 0)) / (vip ? 1.5 : 1)));
 }
