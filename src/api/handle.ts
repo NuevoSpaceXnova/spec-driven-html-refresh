@@ -910,10 +910,12 @@ function validateGrowth(previous: any, next: any, elapsed: number): string {
   }
   return "";
 }
+export const SHIP_MIN_UNIT_SECONDS=900;   // 15 min por unidad, como mínimo
+export const SHIP_MAX_UNIT_SECONDS=3600;  // 1 h por unidad, como máximo
 export function serverShipBuildSeconds(id:string,quantity:number,levels:any,vip:boolean):number{
  const cost=SHIP_COSTS[id];if(!cost)return 0;
  const unit=(cost[0]+cost[1])/(.7*(1+.5*(Math.max(1,Number(levels?.sy)||1)-1)));
- return Math.max(10,Math.round(unit/(vip?1.5:1)))*quantity;
+ return Math.min(SHIP_MAX_UNIT_SECONDS,Math.max(SHIP_MIN_UNIT_SECONDS,Math.round(unit/(vip?1.5:1))))*quantity;
 }
 async function validateBuildQueue(db:DB,userId:string,previous:any,next:any):Promise<string>{
  const vip=(await vipUntilFor(db,userId))>Date.now();

@@ -4058,7 +4058,7 @@ function shipSpeed(id){ return SHIP_SPEED_TEST[id] != null ? SHIP_SPEED_TEST[id]
 function shipBuildSeconds(id, n){
   const S = SHIPS[id];
   const unit = ((S.cost.metal || 0) + (S.cost.crystal || 0)) / (0.7 * (1 + 0.5 * ((state.lvl.sy || 1) - 1)));
-  return Math.max(10, Math.round(unit / vipMul())) * n;
+  return Math.min(3600, Math.max(900, Math.round(unit / vipMul()))) * n;   // por unidad: 15 min mínimo, 1 h máximo
 }
 function durHMS(sec){
   sec = Math.max(0, Math.floor(Number(sec) || 0));

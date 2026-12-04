@@ -88,12 +88,19 @@ describe("paridad cliente/servidor: tiempos", () => {
   const clientShipSec = (id: string, n: number, sy: number, vip: boolean) => {
     const s = clientShips.get(id)!;
     const unit = (s.metal + s.crystal) / (0.7 * (1 + 0.5 * ((sy || 1) - 1)));
-    return Math.max(10, Math.round(unit / (vip ? 1.5 : 1))) * n;
+    return Math.min(3600, Math.max(900, Math.round(unit / (vip ? 1.5 : 1)))) * n;
   };
   it("naves y defensas: tiempo de fabricación igual que el cliente", () => {
     for (const id of clientShips.keys()) for (const n of [1, 3, 100]) for (const sy of [1, 2, 5]) for (const vip of [false, true]) {
       expect({ id, n, sy, vip, sec: serverShipBuildSeconds(id, n, { sy }, vip) })
         .toEqual({ id, n, sy, vip, sec: clientShipSec(id, n, sy, vip) });
+    }
+  });
+  it("naves: cada unidad dura entre 15 minutos y 1 hora", () => {
+    for (const id of clientShips.keys()) for (let sy = 1; sy <= 20; sy++) for (const vip of [false, true]) {
+      const unit = serverShipBuildSeconds(id, 1, { sy }, vip);
+      expect(unit).toBeGreaterThanOrEqual(900);
+      expect(unit).toBeLessThanOrEqual(3600);
     }
   });
   it("investigación: tiempo de cada nivel igual que el cliente", () => {
