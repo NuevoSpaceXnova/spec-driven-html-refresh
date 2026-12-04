@@ -824,6 +824,15 @@ async function purgeInvalidDarkQueue(db: DB, userId: string, data: any, clocks: 
   }
   return changed;
 }
+// Coste de naves y defensas [metal, cristal, deuterio] por unidad. Igual que el cliente (SHIPS.cost, ya ×5).
+// Única fuente para validar gastos y reembolsos; antes había dos tablas con el factor ×5 aplicado otra vez.
+export const SAVE_SHIP_COSTS: Record<string,[number,number,number]> = {
+  nc:[2000,2000,0], ng:[6000,6000,0], cz:[3000,1000,0], ch:[6000,4000,0], cr:[20000,7000,2000],
+  bt:[45000,15000,0], ac:[30000,40000,15000], bm:[50000,25000,15000], de:[60000,50000,15000], dr:[5000000,4000000,1000000],
+  rc:[10000,6000,2000], sp:[0,1000,0], co:[10000,20000,10000], sat:[0,2000,500],
+  lm:[2000,0,0], ll:[1500,500,0], lg:[6000,2000,0], gc:[20000,15000,2000], ci:[2000,6000,0],
+  cpl:[50000,50000,30000], cs:[0,20000,0], cg:[20000,20000,2000], mi:[12500,0,2500],
+};
 function validateGrowth(previous: any, next: any, elapsed: number): string {
   const oldPlanets = previous.planets || [];
   if (next.planets.length < oldPlanets.length) return "No se permite eliminar planetas desde el guardado.";
@@ -851,13 +860,7 @@ function validateGrowth(previous: any, next: any, elapsed: number): string {
     }
   }
   const researchCosts = RESEARCH_COSTS;
-  const shipCosts: Record<string,[number,number,number]> = {
-    nc:[10000,10000,0], ng:[30000,30000,0], cz:[15000,5000,0], ch:[30000,20000,0], cr:[100000,35000,10000],
-    bt:[225000,75000,0], ac:[150000,200000,75000], bm:[250000,125000,75000], de:[300000,250000,75000], dr:[25000000,20000000,5000000],
-    rc:[50000,30000,10000], sp:[0,5000,0], co:[50000,100000,50000], sat:[0,10000,2500],
-    lm:[10000,0,0], ll:[7500,2500,0], lg:[30000,10000,0], gc:[100000,75000,10000], ci:[10000,30000,0],
-    cpl:[250000,250000,150000], cs:[0,100000,0], cg:[100000,100000,10000], mi:[62500,0,12500],
-  };
+  const shipCosts = SAVE_SHIP_COSTS;
   const resources = ["metal","crystal","deut"] as const;
   const spend = next.planets.map(() => ({metal:0, crystal:0, deut:0}));
   const refunds = next.planets.map(() => ({metal:0, crystal:0, deut:0}));
@@ -1070,13 +1073,7 @@ async function syncResearchQueue(db: DB, userId: string, previous: any, next: an
   }
 }
 async function validateHistoricalFleetGrowth(db: DB, userId: string, previous: any, next: any, checks: Map<string, any>, currentTime: number, fallbackElapsed: number): Promise<string> {
-  const shipCosts: Record<string,[number,number]> = {
-    nc:[10000,10000], ng:[30000,30000], cz:[15000,5000], ch:[30000,20000], cr:[100000,35000],
-    bt:[225000,75000], ac:[150000,200000], bm:[250000,125000], de:[300000,250000], dr:[25000000,20000000],
-    rc:[50000,30000], sp:[0,5000], co:[50000,100000], sat:[0,10000],
-    lm:[10000,0], ll:[7500,2500], lg:[30000,10000], gc:[100000,75000], ci:[10000,30000],
-    cpl:[250000,250000], cs:[0,100000], cg:[100000,100000], mi:[62500,0],
-  };
+  const shipCosts = SAVE_SHIP_COSTS;
   for (let i = 0; i < next.planets.length; i++) {
     const p = next.planets[i], old = previous.planets[i];
     const row = checks.get(saveCheckPlanetId(p));

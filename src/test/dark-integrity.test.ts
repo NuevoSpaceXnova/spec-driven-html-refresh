@@ -12,6 +12,7 @@ import {
   saveLevelBuildSeconds,
   saveBuildingCost,
   darkAuditItems,
+  SAVE_SHIP_COSTS,
 } from "../api/handle";
 
 // node:sqlite se carga en tiempo de ejecución: Vite (entorno jsdom) no puede empaquetar módulos nativos.
@@ -44,6 +45,21 @@ describe("coste y tiempo de edificios igual que el cliente", () => {
   it("reactor de fusión nivel 2 cobra deuterio ×10 y el tiempo usa solo metal y cristal", () => {
     expect(saveBuildingCost("fus", 2)).toEqual({ metal: 16200, crystal: 6480, deut: 3240 });
     expect(saveLevelBuildSeconds("fus", 2, {}, false)).toBe(32660);
+  });
+});
+
+// Regresión: el coste de naves y defensas del servidor debe ser el del cliente (SHIPS.cost).
+// Antes el servidor aplicaba ×5 dos veces y rechazaba órdenes del astillero con 409.
+describe("coste de naves y defensas igual que el cliente", () => {
+  const CLIENT_SHIP_COSTS: Record<string, [number, number, number]> = {
+    nc:[2000,2000,0], ng:[6000,6000,0], cz:[3000,1000,0], ch:[6000,4000,0], cr:[20000,7000,2000],
+    bt:[45000,15000,0], ac:[30000,40000,15000], bm:[50000,25000,15000], de:[60000,50000,15000], dr:[5000000,4000000,1000000],
+    rc:[10000,6000,2000], sp:[0,1000,0], co:[10000,20000,10000], sat:[0,2000,500],
+    lm:[2000,0,0], ll:[1500,500,0], lg:[6000,2000,0], gc:[20000,15000,2000], ci:[2000,6000,0],
+    cpl:[50000,50000,30000], cs:[0,20000,0], cg:[20000,20000,2000], mi:[12500,0,2500],
+  };
+  it("cada nave y defensa tiene el mismo coste que en el cliente", () => {
+    expect(SAVE_SHIP_COSTS).toEqual(CLIENT_SHIP_COSTS);
   });
 });
 
