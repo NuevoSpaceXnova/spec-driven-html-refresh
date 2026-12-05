@@ -118,9 +118,9 @@ No te detengas a preguntar por detalles que el código ya responde.
 - Materia oscura: seis cajas (1 a 100 USD). Mejoras desde nivel 6: 10 × (nivel − 5).
   Desbloqueo único: Nave de Batalla 5, Acorazado 12, Bombardero 7, Destructor 30,
   Estrella de la Muerte 150, Cañón Gauss 10, Cañón de Plasma 40, Cúpula Grande 25.
-- Mercado P2P: retirado en el reinicio de producción (todo lo simulado fue eliminado
-  para dar paso a jugadores reales). Se reconstruirá con jugadores reales; las reglas
-  de comisión y precio mínimo de los documentos de `docs/` siguen siendo el objetivo.
+- Mercado: precio por unidad; mínimo la última oferta publicada de ese recurso,
+  o 0,10 metal / 0,20 cristal / 0,50 deuterio. Sin máximo. Sin ofertas simuladas: el
+  libro solo muestra ofertas de jugadores reales.
 - Tiempo de cada nave o defensa: mínimo 15 minutos y máximo 1 hora por unidad, después
   del ajuste VIP. Se aplica igual en servidor y cliente (`serverShipBuildSeconds` y
   `shipBuildSeconds`); la prueba de paridad y la de límites lo verifican.
