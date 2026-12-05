@@ -70,6 +70,25 @@ Toda acción del jugador que altere el estado debe implementar el siguiente fluj
 
 ---
 
+## 🚫 Regla de Oro: Cero Ramas de Prueba (Todo en `main`)
+
+**Regla inquebrantable:** Todo el trabajo se realiza directamente en la rama `main`. Prohibido crear ramas de prueba, ramas de características (`feature/*`), ramas de desarrollo (`dev`), ni cualquier otra rama paralela.
+
+**Protocolo para trabajo con múltiples IAs (Claude + Copilot):**
+1. **Turnos estrictos:** Solo una IA trabaja a la vez. No se permite que dos IAs modifiquen archivos simultáneamente.
+2. **Tareas cerradas:** Cada IA recibe una tarea concreta y cerrada (ej. "Implementar el evento del meteorito"). No se permiten tareas ambiguas que puedan tocar archivos no relacionados.
+3. **Commits atómicos:** Cada tarea termina con un commit en `main` y un push. El mensaje del commit debe describir la tarea completada.
+4. **Verificación post-turno:** Antes de pasar el turno a la otra IA, se verifica que el build y los tests pasan, y que el despliegue en Cloudflare fue exitoso.
+5. **Prompt de integración:** Al cambiar de IA, se le debe indicar explícitamente qué se hizo en el turno anterior y qué se espera de ella, leyendo este `README.md`.
+
+**Prohibiciones explícitas:**
+- ❌ No crear ramas `feature/*`, `dev`, `test`, ni ninguna otra.
+- ❌ No usar `git checkout -b` ni `git switch -c`.
+- ❌ No hacer `git push` a ramas que no sean `main`.
+- ❌ No hacer `git merge` ni `git rebase`.
+
+---
+
 ## 🛡️ Blindaje contra Daños Colaterales (Reglas Quirúrgicas para IA)
 
 Para garantizar que las nuevas integraciones no rompan lo que ya funciona, todo agente de IA debe respetar estas reglas antes de tocar código:
@@ -95,30 +114,78 @@ Para garantizar que las nuevas integraciones no rompan lo que ya funciona, todo 
 
 ---
 
-## Estado de las fases
+## Qué puede decidir la IA sola y qué necesita aprobación
 
-| Fase | Estado |
+| Hazlo sin preguntar | Pide aprobación |
 |---|---|
-| 0. Swap | Retirado por completo. Se configurará dentro de la billetera como paso siguiente |
-| 1. Modo prueba | Aplicada; el botón se quita antes del lanzamiento |
-| 2. Niveles de cuenta | Aplicada |
-| 3. Puntos, batallas y VIP | Parcial (ver `docs/`) |
-| 4. Verificación de cuentas | Al final, cuando exista la base real |
-| 5. Base de datos y servidor | Parte 1 aplicada (etapa B1). Pendiente etapa B2 |
-| 6. Economía real y pagos | Pendiente |
-| 7. Pruebas y lanzamiento | Pendiente |
-| 8. Tiempos de producción | Pendiente |
+| Corregir un fallo que rompe el juego | Cambiar precios, probabilidades, comisiones o cualquier regla de economía |
+| Añadir validaciones de seguridad en el servidor | Añadir o quitar funciones del juego |
+| Refactorizar sin cambiar comportamiento | Cambiar textos o mensajes que ve el jugador |
+| Actualizar documentación para reflejar lo ya hecho | Cambiar el esquema de la base de datos |
+| Corregir una contradicción entre docs y código, avisando en el resumen | Retiros, pagos, dinero real, términos y condiciones |
 
-Detalle de lo aplicado y lo pendiente de cada fase: `docs/`.
+Si puedes avanzar con una suposición razonable, avanza y dilo en el resumen. No te detengas a preguntar por detalles que el código ya responde.
 
-## Documentos
+## Cómo debe responder la IA
 
-- `AGENTS.md` — reglas de trabajo (leer antes de tocar código).
-- `docs/economia-niveles-puntos.md`
-- `docs/progresion-lenta-y-vip.md`
-- `docs/flujo-token-mercado-retiros.md`
-- `docs/reglas-swap-y-staking.md`
-- `docs/fases-jugabilidad.md`
+- Una sola pregunta por turno, y solo si bloquea el trabajo.
+- No repitas el plan antes de trabajar. Empieza.
+- Al terminar: 3 a 5 líneas con qué cambió, qué probaste y el nombre del commit.
+- Si un documento contradice el código, sigue el código y avísalo en el resumen.
+- Lenguaje claro, sin jerga. Sin explicaciones largas.
+
+---
+
+## Datos del proyecto (no los redescubras)
+
+- Despliegue: GitHub `main` → `npm run build` (Vite + Nitro + fix del nombre del Worker) → `npx wrangler deploy`. Se publica `.output/public`.
+- `wrangler.jsonc` existe en la raíz (D1 `DB`, cron, `name`). Nitro genera `.output/server/wrangler.json` en cada build, y `scripts/fix-worker-name.mjs` (paso final de `npm run build`) fuerza el nombre `spec-driven-html-refresh`. Así `wrangler deploy` nunca crea ni actualiza otro Worker, como `nuevospacexnova-spec-driven-html-refresh`.
+- Base de datos: D1 `xnova-evolution`, binding `DB`. Tablas: `users`, `wallets`, `wallet_moves`, `saves`, `sessions`, `assistant_permissions`, `vip`, `reserves`.
+- API: `src/api/handle.ts`, rutas `/api/*` desde `src/server.ts`.
+- Costes y tiempos de edificios, investigación y naves: fuente única en `src/shared/balance.ts` (usada por el servidor). `src/test/client-parity.test.ts` lee `public/forja-astral.html` y falla si el cliente tiene otra cifra. Si cambias un coste, cámbialo en el servidor y en el cliente a la vez; la prueba indicará cualquier diferencia.
+- El juego también responde directo en `/forja-astral.html`; `/` es la app que lo enmarca.
+- La copia del navegador (`localStorage`) es solo caché: la partida vive en `saves`.
+- Local se usa `npm`; el despliegue usa `bun`. Los dos funcionan.
+
+## Reglas del juego ya decididas (no cambiar sin aprobación)
+
+- Costos: edificios, almacenes, instalaciones e investigación ×10; naves y defensas ×5. El tiempo de construcción sigue el costo.
+- Cola de construcción: 1 orden gratis, hasta 4 con VIP.
+- VIP: 98.684 TOKEN por 30 días, +50 % producción, construcción, naves y cola.
+- Comisión al publicar oferta: 15 % gratis, 5 % VIP, en TOKEN.
+- USDT: 0,000152 por TOKEN hasta la fase de economía real.
+- Materia oscura: seis cajas (1 a 100 USD). Mejoras desde nivel 6: 10 × (nivel − 5). Desbloqueo único: Nave de Batalla 5, Acorazado 12, Bombardero 7, Destructor 30, Estrella de la Muerte 150, Cañón Gauss 10, Cañón de Plasma 40, Cúpula Grande 25.
+- Mercado: precio por unidad; mínimo la última oferta publicada de ese recurso, o 0,10 metal / 0,20 cristal / 0,50 deuterio. Sin máximo. Sin ofertas simuladas: el libro solo muestra ofertas de jugadores reales.
+- Tiempo de cada nave o defensa: mínimo 15 minutos y máximo 1 hora por unidad, después del ajuste VIP. Se aplica igual en servidor y cliente (`serverShipBuildSeconds` y `shipBuildSeconds`); la prueba de paridad y la de límites lo verifican.
+- Panel de premios: se conserva. Su configuración se revisará más adelante.
+- Expediciones: TOKEN 3 % y materia oscura 1 % por expedición (+50 % con VIP), tirados en el servidor y pagados desde `reserves` (`token` y `dark`).
+- El saldo de TOKEN es por cuenta, no por planeta. Toda cuenta nueva empieza en 0.
+- Metal, cristal y deuterio son saldos locales por planeta; cada almacén limita solo su propio planeta. La producción de cada mina se acredita al planeta donde está construida. TOKEN sigue siendo saldo de cuenta.
+- Las investigaciones son del imperio: se sincronizan entre planetas y colonias, pero las lunas no tienen niveles de investigación.
+
+## Integridad de materia oscura y colas (obligatorio)
+
+- Cada gasto de materia oscura en una mejora de edificio o investigación se registra como recibo en `dark_moves`. Razón de edificio: `Mejora · <id> nivel <N> · planeta <índice>`. Razón de investigación: `Mejora · <id> nivel <N>` (sin planeta).
+- El importe debe ser exactamente `10 × (nivel − 5)` desde el nivel 6; niveles 1 a 5 son gratis. El servidor valida el recibo contra id, nivel, planeta e importe.
+- Un recibo se reembolsa una sola vez: `dark_moves.refund_of` es UNIQUE. Los reembolsos los decide solo el servidor, de forma atómica con el guardado (versión y datos protegidos en el mismo batch D1).
+- `/api/wallet/dark/refund` solo reembolsa un recibo que ya no está en cola ni fue consumido. Nunca reembolsa una construcción en cola ni una ya completada.
+- El cron elimina de la cola, antes de avanzar, cualquier elemento sin recibo válido (`purgeInvalidDarkQueue`). Nunca completa un elemento sin recibo.
+- Acelerar cuesta exactamente 1 materia oscura y exige un recibo válido de un elemento en cola.
+- Nunca devolver materia oscura automáticamente sin demostrar que corresponde.
+- Auditoría: `GET /api/admin/dark-audit` (solo lectura; requiere admin y panel). Clasifica cobros sin reembolso como `normal_en_cola`, `normal_completado`, `revisar_sin_cola` o `revisar_recibo_invalido`. Solo los `revisar_*` necesitan decisión manual.
+- Una migración SQL no se ejecuta en producción sin autorización explícita; se entrega el SQL exacto con su finalidad.
+- Toda implementación de esta sección incluye pruebas (`src/test/dark-integrity.test.ts`), `tsc` sin errores nuevos, build, publicación en Cloudflare y verificación en producción.
+
+## Problemas de seguridad conocidos (no los "descubras" de nuevo)
+
+- `/api/save` ya valida estructura, progresión, tiempos, gasto y crecimiento de flota. Limitación conocida hasta B2: el máximo histórico de naves nunca baja; por tanto, un jugador puede recuperar gratis una flota destruida en combate. Se cierra en B2, cuando las flotas vivan en el servidor.
+- `/api/expedition/roll`: revisado y corregido. Exige una expedición abierta por cuenta, descuenta las naves en el servidor y protege el reclamo con `rolled_at`. Sin enfriamiento por decisión del proyecto.
+- `/api/wallet/spend` deja que el cliente fije el importe. Pendiente: precios en el servidor.
+- El bloqueo temporal de `/api/login` por correo permite que alguien bloquee durante 15 minutos la cuenta de otra persona provocando 10 fallos consecutivos. Limitación aceptada mientras no haya jugadores; revisar antes de abrir el juego a jugadores reales.
+- Investigación (aprobado): los niveles son del imperio (iguales en todos los planetas, no lunas). Tiempo en nivel 1: en 10 min, cm 10, bl 15, es 10, cp 12, ap 60, lz 15, io 25, pl 60, im 30, hd 45, hy 90, gv 120; cada nivel nuevo tarda ×1,5. Cola: 1 sin VIP, 4 con VIP. Se paga al entrar en la cola y el nivel sube al terminar el reloj del servidor (clave `r:<id>:<nivel>` en save_queue_checks). Materia oscura por nivel se gasta al encolar y se valida al terminar. El juego sube todos los planetas al nivel máximo al cargar.
+- Duración de las expediciones (aprobado): el jugador escribe el destino como `galaxia:sistema:16`. La flota sale al lanzar y regresa tras ida y vuelta. Cada tramo dura al menos 1 hora; las distancias mayores usan la fórmula clásica de OGame con la velocidad de la nave más lenta (velocidades de prueba en `SHIP_SPEED_TEST`, pendientes de reemplazar por los valores de diseño). Distancia: otra galaxia = diferencia × 20.000; otro sistema = diferencia × 95 + 2.700; mismo sistema = diferencia × 5 + 1.000. Galaxias 1 a 9, sistemas 1 a 499. El resultado se reclama en el servidor al regresar la flota (`/api/expedition/roll` con acción `start` o `claim`). Una expedición abierta por cuenta. Pendiente: la fórmula de tiempo no tiene fuente verificada; límite diario de TOKEN; valores de diseño de velocidad.
+- Requisitos de naves por investigación (aprobado): nc Combustión 1; ng Combustión 3; cz Armas 1; ch Armas 2 y Blindaje 1; cr Armas 3 y Blindaje 2; bt Armas 5 y Blindaje 3; ac Armas 6, Blindaje 5 y Energía 5; bm Impulso 3; de Hiperespacial 2 y Energía 9; dr Hiperespacio 3 y Gravitón 1; rc Combustión 2; sp Espionaje 1; sat Energía 1. Los requisitos de astillero no cambian. Pendiente: cola de investigación y tiempos (aprobados como tiempos fijos por investigación, con 1,5 veces por nivel) — todavía sin implementar.
+- Premios del panel (aprobado): TOKEN, materia oscura y VIP son saldos de la cuenta. Metal, cristal y deuterio se dan al planeta principal (pendiente: saldo general de la cuenta). Un premio de metal, cristal o deuterio no puede pasar la capacidad del almacén del planeta principal; el administrador puede subir ese almacén desde el panel antes de dar el premio. El ayudante con el permiso "premios" puede dar a cualquier cuenta, incluida la suya. Cada premio queda en la tabla `prizes`. Los premios se pueden apagar con el interruptor `prizes_enabled` (tabla `app_flags`). Los premios de prueba se reinician en el lanzamiento. El jugador debe recargar la página (F5) para ver el premio.
 
 ---
 
@@ -150,22 +217,7 @@ La verificación de publicación se realiza **directamente mediante la conexión
 
 ---
 
-## Integridad de materia oscura y colas (obligatorio)
-
-- Cada gasto de materia oscura en una mejora de edificio o investigación se registra como recibo en `dark_moves`. Razón de edificio: `Mejora · <id> nivel <N> · planeta <índice>`. Razón de investigación: `Mejora · <id> nivel <N>` (sin planeta).
-- El importe debe ser exactamente `10 × (nivel − 5)` desde el nivel 6; niveles 1 a 5 son gratis. El servidor valida el recibo contra id, nivel, planeta e importe.
-- Un recibo se reembolsa una sola vez: `dark_moves.refund_of` es UNIQUE. Los reembolsos los decide solo el servidor, de forma atómica con el guardado (versión y datos protegidos en el mismo batch D1).
-- `/api/wallet/dark/refund` solo reembolsa un recibo que ya no está en cola ni fue consumido. Nunca reembolsa una construcción en cola ni una ya completada.
-- El cron elimina de la cola, antes de avanzar, cualquier elemento sin recibo válido (`purgeInvalidDarkQueue`). Nunca completa un elemento sin recibo.
-- Acelerar cuesta exactamente 1 materia oscura y exige un recibo válido de un elemento en cola.
-- Nunca devolver materia oscura automáticamente sin demostrar que corresponde.
-- Auditoría: `GET /api/admin/dark-audit` (solo lectura; requiere admin y panel). Clasifica cobros sin reembolso como `normal_en_cola`, `normal_completado`, `revisar_sin_cola` o `revisar_recibo_invalido`. Solo los `revisar_*` necesitan decisión manual.
-- Una migración SQL no se ejecuta en producción sin autorización explícita; se entrega el SQL exacto con su finalidad.
-- Toda implementación de esta sección incluye pruebas (`src/test/dark-integrity.test.ts`), `tsc` sin errores nuevos, build, publicación en Cloudflare y verificación en producción.
-
----
-
-## Motor de tiempo autoritativo (obligatorio y unificado)
+## Motor de tiempo autoritativo (obligatorio)
 
 Todo proceso que tenga duración debe continuar aunque el jugador cierre el navegador. El reloj y la finalización son responsabilidad del servidor (Cloudflare Workers + D1); JavaScript solo presenta el estado recibido y solicita acciones.
 
