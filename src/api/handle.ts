@@ -1481,6 +1481,8 @@ const darkAudit: Route = async (request, db, env) => {
   return json({ readOnly: true, summary, items });
 };
 
+// Gastos desactivados temporalmente: retiros y comisiones del mercado P2P (sin libro de órdenes en el servidor).
+const DISABLED_SPEND_REASONS = ["Retiro solicitado", "Comisión P2P"];
 const walletSpend: Route = async (request, db) => {
   const user = await currentUser(request, db);
   if (!user) return json({ error: "No autorizado" }, 401);
@@ -1489,6 +1491,7 @@ const walletSpend: Route = async (request, db) => {
   const reason = String(body?.reason ?? "").slice(0, MAX_REASON);
   if (!Number.isFinite(amount) || amount <= 0 || amount > 1e12) return json({ error: "Cantidad no válida" }, 400);
   if (!reason) return json({ error: "Motivo no válido" }, 400);
+  if (DISABLED_SPEND_REASONS.includes(reason)) return json({ error: "Esta función está desactivada temporalmente." }, 403);
   const balance = await spendToken(db, user.id, amount, reason);
   if (balance === null) {
     return json({ error: "Saldo de TOKEN insuficiente", token: await ensureWallet(db, user.id) }, 409);
@@ -1597,9 +1600,15 @@ const vipBuy: Route = async (request, db) => {
   if (balance === null) {
     return json({ error: "Saldo de TOKEN insuficiente", token: await ensureWallet(db, user.id) }, 409);
   }
+  // La concesión solo ocurre si no hay un VIP activo en este instante. Si otra compra llegó a la vez,
+  // esta se reembolsa: dos compras simultáneas nunca cobran dos meses por uno solo.
   const until = Date.now() + VIP_MS;
-  await db.prepare("INSERT INTO vip (user_id, until_ms) VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET until_ms = excluded.until_ms")
-    .bind(user.id, until).run();
+  const grant = await db.prepare("INSERT INTO vip (user_id, until_ms) VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET until_ms = excluded.until_ms WHERE vip.until_ms <= ?")
+    .bind(user.id, until, Date.now()).run();
+  if (!grant.meta || !grant.meta.changes) {
+    const refunded = await creditToken(db, user.id, VIP_COST, "Reembolso Pase VIP (ya activo)");
+    return json({ error: "El VIP ya está activo", token: refunded }, 409);
+  }
   return json({ ok: true, token: balance, vipUntil: until });
 };
 

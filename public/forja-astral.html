@@ -1648,6 +1648,8 @@ function mkTotal(){
   document.getElementById('m-total').textContent = fmtUnit(q * u);
 }
 async function publishOffer(){
+  setStatus('La publicación en el mercado está desactivada temporalmente.', true);
+  return;
   const res = document.getElementById('m-res').value;
   const qty = Math.floor(Number(document.getElementById('m-qty').value));
   const unit = Math.round(Number(document.getElementById('m-unit').value) * 100) / 100;
@@ -1711,6 +1713,8 @@ document.addEventListener('input', e => {
   tot.textContent = q > 0 ? fmt(offerCost(o, q)) : '0';
 });
 function publishShip(){
+  setStatus('La publicación en el mercado está desactivada temporalmente.', true);
+  return;
   const P = activePlanet();
   const k = document.getElementById('ms-ship') ? document.getElementById('ms-ship').value : '';
   const qty = Math.floor(Number(document.getElementById('ms-qty').value));
@@ -2418,13 +2422,15 @@ function linkWallet(){
   setStatus('Wallet vinculada (red BSC / BEP-20).');
 }
 async function withdraw(){
+  setStatus('Los retiros están desactivados temporalmente.', true);
+  return;
   const amount = Math.floor(Number(document.getElementById('w-amount').value));
   if (!state.wallet.address) return setStatus('Vincula una wallet antes de retirar.', true);
   if (!(amount >= 100)) return setStatus('El retiro mínimo es de 100 Tokens.', true);
   if (state.res.token < amount) return setStatus('Saldo insuficiente.', true);
   if (!(await walletSpend(amount, 'Retiro solicitado'))) return;
   const a = state.wallet.address;
-  addTx('Retiro a ' + a.slice(0, 6) + '…' + a.slice(-4), -amount, 'Pendiente (simulado)');
+  addTx('Retiro a ' + a.slice(0, 6) + '…' + a.slice(-4), -amount, 'Pendiente');
   render();
   setStatus('Retiro solicitado: ' + fmt(amount) + ' Tokens.');
 }
@@ -2651,7 +2657,7 @@ async function buyVip(){
   if (typeof d.token === 'number') state.res.token = d.token;
   if (!r || !r.ok){ setStatus(d.error || 'No se pudo activar el VIP. Revisa tu conexión.', true); return; }
   state.vipUntil = d.vipUntil;
-  addTx('Pase VIP', -VIP_COST, 'Completado (simulado)');
+  addTx('Pase VIP', -VIP_COST, 'Completado');
   closeModal();
   render();
 }
@@ -2745,7 +2751,7 @@ function viewWallet(){
         <div class="form-stack">
           <label class="field">Cantidad (mínimo 100 Tokens)<input class="input" id="w-amount" type="number" min="100" value="100"></label>
           <span class="muted" style="font-size:12px">Destino: ${w.address || 'vincula una wallet primero'}</span>
-          <button class="btn" data-action="withdraw">Solicitar Retiro</button>
+          <button class="btn" data-action="withdraw" disabled>Retiros desactivados</button>
         </div>
       </section>
     </div>
@@ -5082,7 +5088,7 @@ function sellShips(){
         <label class="field">Nave a vender<select class="select full" id="ms-ship">${opts}</select></label>
         <label class="field">Cantidad a vender<input class="input" id="ms-qty" type="number" min="1" value="1"></label>
         <label class="field">Precio total (Tokens)<input class="input" id="ms-price" type="number" min="1" value="500"></label>
-        <button class="btn" data-action="publish-ship">Publicar naves</button>
+        <button class="btn" data-action="publish-ship" disabled>Publicación desactivada</button>
       </div>` : '<div class="empty">No tienes naves en el hangar de este planeta.</div>'}
     </section>`;
 }
@@ -5106,7 +5112,7 @@ function viewMarket(){
         <label class="field">Valor por unidad (TOKEN)<input class="input" id="m-unit" type="number" step="0.01" min="${unitMin(RES[0])}" value="${unitMin(RES[0])}" oninput="mkTotal()"></label>
         <p class="muted" style="margin:0;font-size:12px">Mínimo por unidad: <span id="m-min">${unitMin(RES[0])}</span> TOKEN</p>
         <p class="page-sub" style="margin:0">Total: <span class="mono" id="m-total">${fmtUnit(unitMin(RES[0]) * 1000)}</span> TOKEN</p>
-        <button class="btn" data-action="publish">Publicar Venta</button>
+        <button class="btn" data-action="publish" disabled>Publicación desactivada</button>
       </div>
     </section>`;
   const explore = `
