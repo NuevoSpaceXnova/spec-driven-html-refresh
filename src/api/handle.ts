@@ -396,7 +396,7 @@ const permissionSet: Route = async (request, db, env) => {
 
 // Partida de la cuenta. Control de versión: si otra pestaña guardó antes, responde 409 con la copia actual.
 const MAX_SAVE_CHARS = 1_500_000;
-const SAVE_TOP_KEYS = ["v","expFlights","resQueue","token","planets","active","moves","inbox","market","galaxy","debris","speed","testMode","vipUntil","dark","dmShips","animOff","accountLevel","seasonMax","seasonStart","levelPts","levelSince","simSec","spent","daily","expLog","alliance","alliances","ranking","profile","wallet","txs","officers","empireClass","vacation","prod","stats","referrals"];
+const SAVE_TOP_KEYS = ["v","expFlights","resQueue","token","planets","active","moves","inbox","market","galaxy","debris","speed","testMode","navCollapsed","vipUntil","dark","dmShips","animOff","accountLevel","seasonMax","seasonStart","levelPts","levelSince","simSec","spent","daily","expLog","alliance","alliances","ranking","profile","wallet","txs","officers","empireClass","vacation","prod","stats","referrals"];
 const SAVE_LEVEL_KEYS = ["mm","mc","ds","sol","sm","sc","tk","rf","sy","lab","fus","nan","ter","silo","lb","ph","jg","en","cm","bl","es","cp","ap","lz","io","pl","im","hd","hy","gv"];
 const SAVE_UNIT_KEYS = ["nc","ng","cz","ch","cr","bt","ac","bm","de","dr","rc","sp","co","sat","lm","ll","lg","gc","ci","cpl","cs","cg","mi"];
 const SAVE_BUILD_KEYS = ["mm","mc","ds","sol","sm","sc","tk","rf","sy","lab","fus","nan","ter","silo","lb","ph","jg"];
@@ -534,7 +534,7 @@ function validateSaveStructure(data: any): string {
     debris:["object"], dmShips:["object"], daily:["object"], expLog:["array"], alliances:["array"],
     wallet:["object"], txs:["array"], officers:["object"], prod:["object"], stats:["object"], referrals:["array"],
     alliance:["object","null"], ranking:["object","null"], profile:["object","null"], empireClass:["string","null"],
-    testMode:["boolean"], animOff:["boolean"], vacation:["boolean"],
+    testMode:["boolean"], navCollapsed:["boolean"], animOff:["boolean"], vacation:["boolean"],
   };
   for (const [k, types] of Object.entries(expectedTypes)) {
     if (data[k] === undefined) continue;

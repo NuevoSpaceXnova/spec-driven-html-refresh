@@ -70,14 +70,14 @@ button,select,input{font-family:inherit}
 .resources::-webkit-scrollbar{display:none}
 .res-box{min-width:118px;height:40px;border:0;border-left:1px solid var(--border-subtle);border-radius:0;background:transparent;display:flex;align-items:center;gap:10px;padding:0 14px;flex:none}
 .res-box:last-child{border-right:1px solid var(--border-subtle)}
-.swap-open{height:34px;display:inline-flex;align-items:center;padding:0 14px;border:1px solid var(--accent-primary);border-radius:var(--r);background:linear-gradient(180deg,#2450C5,#1B3A99);color:#fff;font:600 12px var(--font-title);letter-spacing:.08em;text-decoration:none;flex:none}
-.swap-open:hover{background:var(--accent-hover)}
+.top-action{height:34px;display:inline-flex;align-items:center;padding:0 14px;border:1px solid var(--accent-primary);border-radius:var(--r);background:linear-gradient(180deg,#2450C5,#1B3A99);color:#fff;font:600 12px var(--font-title);letter-spacing:.08em;text-decoration:none;flex:none}
+.top-action:hover{background:var(--accent-hover)}
 .anim-off *,body.tab-hidden *{animation-play-state:paused!important}
 body.anim-none *,body.anim-none *::before,body.anim-none *::after{animation:none!important;transition:none!important}
 .usdt-box .usdt-icon{font:700 18px var(--font-mono);color:#3DDC84;margin-right:8px}
 .vip-badge{height:34px;display:inline-flex;align-items:center;padding:0 12px;margin-right:8px;border:1px solid var(--border-subtle);border-radius:var(--r);background:transparent;color:var(--text-secondary);font:700 11px var(--font-title);letter-spacing:.1em;cursor:pointer;flex:none}
 .vip-badge.is-vip{border-color:#D4A81F;color:#F5C84B;background:linear-gradient(180deg,#3a2c08,#211a05)}
-.swap-open:focus-visible{outline:1px solid var(--text-primary);outline-offset:2px}
+.top-action:focus-visible{outline:1px solid var(--text-primary);outline-offset:2px}
 .res-box svg{flex:none;width:16px;height:16px}
 .res-icon{display:block;width:40px;height:40px;flex:none;object-fit:contain}
 .dark-box .res-icon{width:auto;height:50px}
@@ -695,7 +695,7 @@ body.anim-none *,body.anim-none *::before,body.anim-none *::after{animation:none
 @media (max-width:1400px){.res-box{width:auto;min-width:0;max-width:none;padding:0 8px;gap:6px}}
 @media (max-width:1100px){.res-box{width:auto;min-width:0;max-width:none}}
 /* Zoom de escritorio: compactar las cajas de recursos sin crear una segunda fila */
-@media (max-width:1450px){.topbar{padding-left:10px;padding-right:10px;gap:8px}.resources{flex:1 1 0;min-width:0;overflow:hidden}.res-box{flex:1 1 0;width:auto;min-width:0;max-width:none;padding:0 4px;gap:4px}.res-icon{width:25px;height:25px}.dark-box .res-icon{width:auto;height:32px}.res-box>div{min-width:0;flex:1}.res-label{font-size:9px}.res-val{font-size:12px}.usdt-box .usdt-icon{font-size:15px;margin-right:2px}.vip-badge{margin-right:0;padding:0 8px}.swap-open{padding:0 9px}}
+@media (max-width:1450px){.topbar{padding-left:10px;padding-right:10px;gap:8px}.resources{flex:1 1 0;min-width:0;overflow:hidden}.res-box{flex:1 1 0;width:auto;min-width:0;max-width:none;padding:0 4px;gap:4px}.res-icon{width:25px;height:25px}.dark-box .res-icon{width:auto;height:32px}.res-box>div{min-width:0;flex:1}.res-label{font-size:9px}.res-val{font-size:12px}.usdt-box .usdt-icon{font-size:15px;margin-right:2px}.vip-badge{margin-right:0;padding:0 8px}.top-action{padding:0 9px}}
 @media (max-width:1100px){.topbar{height:auto;flex-wrap:wrap;row-gap:6px}.resources{order:3;flex:1 1 100%;min-width:0}}
 @media (max-width:767px){
   .resources{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding-top:6px;overflow:visible}
@@ -830,8 +830,7 @@ body.anim-none *,body.anim-none *::before,body.anim-none *::after{animation:none
       </div>
     </div>
     <button type="button" class="vip-badge" data-action="open-vip" data-bind="vipLabel" title="Estado del pase VIP"></button>
-    <a class="swap-open" href="swap.html" target="_blank" rel="noopener" title="Abrir Swap en una página nueva">Swap</a>
-    <a id="admin-link" class="swap-open" href="admin.html" target="_blank" rel="noopener" title="Abrir el panel administrativo en una pestaña nueva" hidden>Panel</a>
+    <a id="admin-link" class="top-action" href="admin.html" target="_blank" rel="noopener" title="Abrir el panel administrativo en una pestaña nueva" hidden>Panel</a>
     <div id="notif-menu" class="notif-menu"></div>
     <div id="user-menu" class="user-menu"></div>
   </header>
@@ -1143,11 +1142,16 @@ const VIP_PRICE_USD = 15;                                   // precio fijo del p
 const TOKEN_USD = 0.000152;                                 // precio vigente del TOKEN en USD
 const VIP_COST = Math.round(VIP_PRICE_USD / TOKEN_USD);    // 98.684 TOKEN al precio actual
 const VIP_DAYS_MS = 30 * 86400000;                         // 30 días reales desde la activación
-let SAVE_KEY = saveKeyFor(currentUser());
+// Memoria del navegador: solo sirve para la sesión abierta. La partida vive en el servidor.
+let saveCache = null;          // última partida recibida o guardada
+let cloudVer = 0;              // versión confirmada por el servidor
+let sessionEmail = '';         // correo de la sesión confirmada por /api/me
+function setSaveCache(s){ saveCache = s; }
+function setCloudVer(v){ cloudVer = Number(v) || 0; }
 function saveGame(){
   try {
     const planetsForSave = state.planets.map(p => ({...p, res:{...p.res, token:state.token}}));
-    localStorage.setItem(SAVE_KEY, JSON.stringify({v:2, expFlights:state.expFlights, resQueue:state.resQueue, token:state.token, planets:planetsForSave, active:state.active, moves:state.moves, inbox:state.inbox, market:{own:state.market.own, lastUnit:state.market.lastUnit || {}}, galaxy:state.galaxy, debris:state.debris, speed:state.speed, vipUntil:state.vipUntil,dark:state.dark,dmShips:state.dmShips,animOff:state.animOff, accountLevel:state.accountLevel, seasonMax:state.seasonMax, seasonStart:state.seasonStart, levelPts:state.levelPts, levelSince:state.levelSince, simSec:state.simSec, spent:state.spent, daily:state.daily, expLog:state.expLog, alliance:state.alliance, alliances:state.alliances, ranking:state.ranking, profile:state.profile, wallet:state.wallet, txs:state.txs, officers:state.officers, empireClass:state.empireClass, vacation:state.vacation, prod:state.prod, stats:state.stats, referrals:state.referrals}));
+    setSaveCache(JSON.stringify({v:2, expFlights:state.expFlights, resQueue:state.resQueue, token:state.token, planets:planetsForSave, active:state.active, moves:state.moves, inbox:state.inbox, market:{own:state.market.own, lastUnit:state.market.lastUnit || {}}, galaxy:state.galaxy, debris:state.debris, speed:state.speed, vipUntil:state.vipUntil,dark:state.dark,dmShips:state.dmShips,animOff:state.animOff, accountLevel:state.accountLevel, seasonMax:state.seasonMax, seasonStart:state.seasonStart, levelPts:state.levelPts, levelSince:state.levelSince, simSec:state.simSec, spent:state.spent, daily:state.daily, expLog:state.expLog, alliance:state.alliance, alliances:state.alliances, ranking:state.ranking, profile:state.profile, wallet:state.wallet, txs:state.txs, officers:state.officers, empireClass:state.empireClass, vacation:state.vacation, prod:state.prod, stats:state.stats, referrals:state.referrals, navCollapsed:state.navCollapsed !== false}));
     queueCloud();
     return true;
   } catch (err) { return false; }
@@ -1155,7 +1159,6 @@ function saveGame(){
 /* ---------- Partida en la base de datos (etapa A) ---------- */
 let cloudTimer = null, cloudBusy = false, cloudPending = false, cloudLast = null, cloudWaiters = [];
 let cloudBlockedUntil = 0, cloudRetryTimer = null;
-function cloudVerKey(){ return 'forja-astral-cloud-v:' + currentUser(); }
 function queueCloud(){ if (cloudTimer) return; cloudTimer = setTimeout(() => { cloudTimer = null; pushCloud(); }, 4000); }
 function retryCloudAfterBlock(){
   if (cloudRetryTimer) return;
@@ -1167,18 +1170,18 @@ async function pushCloud(){
     cloudPending = true;
     return new Promise(resolve => cloudWaiters.push(resolve));
   }
-  const data = localStorage.getItem(SAVE_KEY);
+  const data = saveCache;
   if (!data || !currentUser()) return false;
   if (Date.now() < cloudBlockedUntil){ retryCloudAfterBlock(); return false; }
   if (data === cloudLast) return true;
   cloudBusy = true;
   let synced = false;
   try {
-    const version = Number(localStorage.getItem(cloudVerKey()) || 0);
+    const version = Number(cloudVer || 0);
     const r = await fetch('/api/save', {method:'POST', credentials:'same-origin', keepalive:true, headers:{'Content-Type':'application/json'}, body:JSON.stringify({data, version})});
     const d = await r.json().catch(() => ({}));
     if (r.ok){
-      localStorage.setItem(cloudVerKey(), String(d.version));
+      setCloudVer(d.version);
       if (d.clipped && Array.isArray(d.resources)){
         d.resources.forEach((res, i) => {
           const planet = state.planets && state.planets[i];
@@ -1191,7 +1194,7 @@ async function pushCloud(){
         saveGame();
       }
       cloudLast = data;
-      const latest = localStorage.getItem(SAVE_KEY) || '';
+      const latest = saveCache || '';
       if (latest !== data) cloudPending = true;
       synced = true;
     }
@@ -1202,8 +1205,8 @@ async function pushCloud(){
       retryCloudAfterBlock();
     }
     else if (r.status === 409 && d.data){
-      localStorage.setItem(SAVE_KEY, d.data);
-      localStorage.setItem(cloudVerKey(), String(d.version));
+      setSaveCache(d.data);
+      setCloudVer(d.version);
       location.reload();
     } else if (!r.ok) {
       setStatus(d.error || 'No se pudo guardar la partida. El servidor no confirmó el cambio.', true);
@@ -1226,15 +1229,15 @@ async function pullCloud(){
   const cloud = await fetch('/api/save', {credentials:'same-origin'}).then(r => r.ok ? r.json() : null).catch(() => null);
   if (!cloud) return;   // sin conexión: se usa la copia del navegador
   if (cloud.data){
-    localStorage.setItem(SAVE_KEY, cloud.data);
-    localStorage.setItem(cloudVerKey(), String(cloud.version));
+    setSaveCache(cloud.data);
+    setCloudVer(cloud.version);
     cloudLast = cloud.data;
     loadGame(cloud.data);
     return;
   }
   // La cuenta no tiene partida en la base: empieza de cero. Las partidas del navegador eran de prueba.
-  if (localStorage.getItem(SAVE_KEY)){ localStorage.removeItem(SAVE_KEY); location.reload(); return; }
-  localStorage.setItem(cloudVerKey(), '0');
+  if (saveCache){ setSaveCache(null); location.reload(); return; }
+  setCloudVer(0);
 }
 /* ---------- Saldo de TOKEN en el servidor (etapa B1) ---------- */
 async function walletPull(){
@@ -1254,7 +1257,7 @@ async function expeditionStart(target, speed, sel){
   const r=await fetch('/api/expedition/roll',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'start',origin,target,planetIndex:state.active,sel})}).catch(()=>null);
   const d=r?await r.json().catch(()=>({})):{};
   if(!r||!r.ok){setStatus(d.error||'No se pudo lanzar la expedición.',true);return null;}
-  if(d.data){localStorage.setItem(SAVE_KEY,d.data);localStorage.setItem(cloudVerKey(),String(d.version));cloudLast=d.data;loadGame(d.data);}
+  if(d.data){setSaveCache(d.data);setCloudVer(d.version);cloudLast=d.data;loadGame(d.data);}
   return d;
 }
 async function expeditionRoll(expeditionId){
@@ -1264,8 +1267,8 @@ async function expeditionRoll(expeditionId){
   if (typeof d.balance === 'number') state.res.token=d.balance;
   if (typeof d.darkBalance === 'number') state.dark=d.darkBalance;
   if (d.data){
-    localStorage.setItem(SAVE_KEY,d.data);
-    localStorage.setItem(cloudVerKey(),String(d.version));
+    setSaveCache(d.data);
+    setCloudVer(d.version);
     cloudLast=d.data;
     loadGame(d.data);
   }
@@ -1278,8 +1281,8 @@ async function expeditionAction(action, expeditionId){
   if (!r || !r.ok){ if (typeof d.dark === 'number') state.dark = d.dark; setStatus(d.error || 'No se pudo completar la acción de expedición.', true); return false; }
   if (typeof d.dark === 'number') state.dark = d.dark;
   if (d.data){
-    localStorage.setItem(SAVE_KEY,d.data);
-    localStorage.setItem(cloudVerKey(),String(d.version));
+    setSaveCache(d.data);
+    setCloudVer(d.version);
     cloudLast=d.data;
     loadGame(d.data);
     await walletPull();
@@ -1322,7 +1325,7 @@ async function walletDarkUnlock(shipId){
 
 function loadGame(override){
   try {
-    const raw = override || localStorage.getItem(SAVE_KEY);
+    const raw = override || saveCache;
     if (!raw) return false;
     const d = JSON.parse(raw);
     if (d.prod) state.prod = Object.assign({mm:100,mc:100,ds:100,sol:100,fus:100}, d.prod);
@@ -1353,6 +1356,7 @@ function loadGame(override){
     if (d.market) state.market = {own: Array.isArray(d.market.own) ? d.market.own : [], rivals: [], lastUnit: d.market.lastUnit || {}};   // sin ofertas simuladas
     if (d.galaxy) state.galaxy = {g:d.galaxy.g || 1, s:d.galaxy.s || 1, looted:d.galaxy.looted || {}, colonies:d.galaxy.colonies || {}, dmg:d.galaxy.dmg || {}};
     if (d.debris) state.debris = d.debris;
+    state.navCollapsed = d.navCollapsed !== false; setMobileNavCollapsed(state.navCollapsed);
     state.vipUntil = typeof d.vipUntil === 'number' ? d.vipUntil : 0;
     state.dark = typeof d.dark === 'number' ? d.dark : 0;
     state.dmShips = d.dmShips && typeof d.dmShips === 'object' ? d.dmShips : {};
@@ -1438,7 +1442,6 @@ function handleFase2Click(e){
       case 'withdraw': withdraw(); return;
       case 'simulate-deposit': simulateDeposit(); return;
       case 'copy-deposit': copyText(DEPOSIT_ADDR, 'Dirección de depósito copiada.'); return;
-      case 'swap': swap(); return;
       case 'copy-invite': copyText(inviteLink(), 'Enlace de invitación copiado.'); return;
       case 'set-avatar': state.profile.avatar = Number(act.dataset.idx); render(); setStatus('Avatar actualizado.'); return;
       case 'save-profile': saveProfile(); return;
@@ -1803,7 +1806,7 @@ function esc(s){
   return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
 function addRes(k, n){
-  if (k === 'token') return;   // TOKEN solo entra por el swap y por premios del administrador
+  if (k === 'token') return;   // TOKEN solo entra por premios del administrador
   state.res[k] = Math.min(resourceCapacity(k), state.res[k] + n);
 }
 function formatRewards(r){
@@ -2362,7 +2365,6 @@ const EMPIRE_CLASSES = {
   discoverer:{name:'Descubridor', desc:'+20 % de recompensas en expediciones.'}
 };
 const DEPOSIT_ADDR = '0x5a1Fc3B92e0D4e7C8aB9F1d2E3c4B5a6F7e8D9c0';   // dirección simulada
-const SWAP_UNITS = 5000, SWAP_BUY = 20, SWAP_SELL = 15;
 const AVATAR_SHAPES = [
   '<polygon points="32,8 56,52 8,52"/>',
   '<circle cx="32" cy="32" r="22"/>',
@@ -2435,26 +2437,6 @@ function simulateDeposit(){
   render();
   setStatus('Depósito simulado: +100 Tokens.');
 }
-async function swap(){
-  const res = document.getElementById('sw-res').value;
-  const dir = document.getElementById('sw-dir').value;
-  const pk = Math.floor(Number(document.getElementById('sw-qty').value));
-  if (!(pk >= 1)) return setStatus('Indica al menos 1 paquete.', true);
-  const units = SWAP_UNITS * pk;
-  if (dir === 'buy'){
-    const cost = SWAP_BUY * pk;
-    if (state.res.token < cost) return setStatus('Tokens insuficientes para ese swap.', true);
-    if (state.res[res] + units > resourceCapacity(res)) return setStatus('El almacén no tiene espacio para ' + fmt(units) + ' unidades.', true);
-    if (!(await walletSpend(cost, 'Swap compra · ' + RES_NAME[res]))) return;
-    addRes(res, units);
-    addTx('Swap compra · ' + RES_NAME[res] + ' ' + fmt(units), -cost, 'Completado');
-  } else {
-    return setStatus('La venta de recursos por TOKEN no está disponible en esta etapa.', true);
-  }
-  render();
-  setStatus('Swap completado.');
-}
-
 /* ============ PERFIL, REFERIDOS, AJUSTES Y DATOS ============ */
 function ensureFase5(){
   if (!state.profile){
@@ -2684,7 +2666,7 @@ async function buyVip(){
 }
 function exportSave(){
   if (!saveGame()) return setStatus('No se pudo generar la partida: el almacenamiento no está disponible.', true);
-  const raw = localStorage.getItem(SAVE_KEY) || '{}';
+  const raw = saveCache || '{}';
   document.getElementById('cfg-json').value = JSON.stringify(JSON.parse(raw), null, 2);
   setStatus('Partida exportada al cuadro de texto. Pulsa "Copiar JSON" para guardarla.');
 }
@@ -2781,15 +2763,6 @@ function viewWallet(){
           <span class="field">Dirección de depósito simulada (BSC)</span>
           <div class="rows" style="word-break:break-all">${DEPOSIT_ADDR}</div>
           <button class="btn inline" data-action="copy-deposit" style="width:auto;align-self:flex-start">Copiar</button>
-        </div>
-      </section>
-      <section class="panel pad">
-        <h2 class="section-title" style="margin-top:0">Intercambiar (Swap)</h2>
-        <div class="form-stack">
-          <label class="field">Recurso<select class="select full" id="sw-res">${resOpts}</select></label>
-          <label class="field">Operación<select class="select full" id="sw-dir"><option value="buy">Comprar paquete (20 Tokens)</option><option value="sell">Vender paquete (15 Tokens)</option></select></label>
-          <label class="field">Paquetes de 5.000 unidades<input class="input" id="sw-qty" type="number" min="1" value="1"></label>
-          <button class="btn" data-action="swap">Ejecutar Swap</button>
         </div>
       </section>
     </div>
@@ -3173,7 +3146,7 @@ function processQueues(){
   const dueUnits = (state.planets || []).some(P => P.shipQueue?.length && nowSec >= Number(P.shipQueue[0].end || Infinity));
   const dueBuildings = (state.planets || []).some(P => P.queue && state.simSec >= Number(P.queue.end || Infinity));
   if (!(dueResearch || dueUnits || dueBuildings) || timedRefreshBusy || !state.cloudReady || !currentUser()) return;
-  if (localStorage.getItem(SAVE_KEY) !== cloudLast) return;
+  if (saveCache !== cloudLast) return;
   timedRefreshBusy = true;
   pullCloud().then(() => { refresh(); }).finally(() => { timedRefreshBusy = false; });
 }
@@ -3572,8 +3545,8 @@ async function resolveFleetAttackServer(m){
     const d=r?await r.json().catch(()=>({})):{};
     if(!r||!r.ok){m.resolving=false;setStatus(d.error||'El servidor no pudo resolver el combate.',true);return false;}
     if(d.data){
-      localStorage.setItem(SAVE_KEY,d.data);
-      localStorage.setItem(cloudVerKey(),String(d.version));
+      setSaveCache(d.data);
+      setCloudVer(d.version);
       cloudLast=d.data;
       loadGame(d.data);
     }
@@ -3594,7 +3567,7 @@ async function resolveFleetMissionServer(m){
     const r=await fetch('/api/fleet/mission-resolve',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({moveId:m.id})}).catch(()=>null);
     const d=r?await r.json().catch(()=>({})): {};
     if(!r||!r.ok){m.resolving=false;setStatus(d.error||'El servidor no pudo resolver la misión.',true);return false;}
-    if(d.data){localStorage.setItem(SAVE_KEY,d.data);localStorage.setItem(cloudVerKey(),String(d.version));cloudLast=d.data;loadGame(d.data);}
+    if(d.data){setSaveCache(d.data);setCloudVer(d.version);cloudLast=d.data;loadGame(d.data);}
     renderMoves();refresh();return true;
   }finally{m.resolving=false;}
 }
@@ -3605,7 +3578,7 @@ async function resolveFleetReturnServer(m){
     const r=await fetch('/api/fleet/return',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({moveId:m.id})}).catch(()=>null);
     const d=r?await r.json().catch(()=>({})):{};
     if(!r||!r.ok){m.resolving=false;setStatus(d.error||'El servidor no pudo confirmar el regreso de la flota.',true);return false;}
-    if(d.data){localStorage.setItem(SAVE_KEY,d.data);localStorage.setItem(cloudVerKey(),String(d.version));cloudLast=d.data;loadGame(d.data);}
+    if(d.data){setSaveCache(d.data);setCloudVer(d.version);cloudLast=d.data;loadGame(d.data);}
     renderMoves();refresh();
     setStatus('Flota de ataque recibida en el planeta de origen y sincronizada.');
     return true;
@@ -5448,14 +5421,13 @@ document.addEventListener('click', e => {
 
 /* ---------- Sesión y cuentas (locales en este navegador) ---------- */
 function currentUser(){
-  try { return localStorage.getItem('forja-astral-session') || ''; } catch (e) { return ''; }
+  return sessionEmail || '';
 }
-function saveKeyFor(u){ return u ? 'forja-astral-save-v2:' + u : 'forja-astral-save-v2'; }
 async function logout(){
   saveGame();
   await pushCloud();
   await fetch('/api/logout', {method:'POST', credentials:'same-origin'}).catch(() => {});
-  localStorage.removeItem('forja-astral-session');
+  sessionEmail = '';
   location.reload();
 }
 
@@ -5486,7 +5458,7 @@ async function submitAuth(){
   if (!res){ err.textContent = 'Sin conexión con el servidor.'; return; }
   const data = await res.json().catch(() => ({}));
   if (!res.ok){ err.textContent = data.error || 'No se pudo completar.'; return; }
-  localStorage.setItem('forja-astral-session', email);
+  sessionEmail = email;
   location.reload();
 }
 /* ---------- Precarga de TODAS las imágenes (fondo, minas, naves) ---------- */
@@ -5552,7 +5524,7 @@ async function initStart(){
   document.getElementById('auth-form').addEventListener('submit', e => { e.preventDefault(); submitAuth(); });
   const user = await fetch('/api/me', {credentials: 'same-origin'}).then(r => r.json()).then(d => d.user).catch(() => null);
   if (user){
-    localStorage.setItem('forja-astral-session', user.email);
+    sessionEmail = user.email;
     await pullCloud();
     await walletPull();
     state.cloudReady = true;
@@ -5564,7 +5536,7 @@ async function initStart(){
     runLoader();   // cada arranque con sesión (login, recarga o F5) pasa por la pantalla de carga
     return;
   }
-  localStorage.removeItem('forja-astral-session');
+  sessionEmail = '';
   hideLoader();    // sin sesión: se muestra el inicio de sesión, no la carga
   setAuthMode('login');
   scr.hidden = false;
@@ -5685,7 +5657,6 @@ document.getElementById('nav').addEventListener('click', e => {
 
 const mobileNavToggle = document.getElementById('mobile-nav-toggle');
 const mobileSidebar = mobileNavToggle.closest('.sidebar');
-const MOBILE_NAV_KEY = 'forja-astral-mobile-nav-collapsed';
 function setMobileNavCollapsed(collapsed, persist = false){
   mobileSidebar.classList.toggle('mobile-collapsed', collapsed);
   mobileNavToggle.setAttribute('aria-expanded', String(!collapsed));
@@ -5693,11 +5664,8 @@ function setMobileNavCollapsed(collapsed, persist = false){
   mobileNavToggle.setAttribute('aria-label', label);
   mobileNavToggle.title = label;
   if (persist){
-    try {
-      localStorage.setItem(MOBILE_NAV_KEY, String(collapsed));
-    } catch (err) {
-      console.warn('No se pudo guardar la preferencia del menú móvil.', err);
-    }
+    state.navCollapsed = collapsed;
+    saveGame();
   }
 }
 // Altura real de la barra superior: el menú móvil empieza justo debajo de ella
@@ -5708,13 +5676,8 @@ function syncTopbarH(){
 syncTopbarH();
 window.addEventListener('resize', syncTopbarH);
 if (window.ResizeObserver) new ResizeObserver(syncTopbarH).observe(document.querySelector('.topbar'));
-try {
-  // En móvil el menú empieza contraído; en escritorio la clase no tiene efecto
-  const savedNav = localStorage.getItem(MOBILE_NAV_KEY);
-  setMobileNavCollapsed(savedNav === null ? true : savedNav === 'true');
-} catch (err) {
-  console.warn('No se pudo leer la preferencia del menú móvil.', err);
-}
+// En móvil el menú empieza contraído; la preferencia llega con la partida del servidor
+setMobileNavCollapsed(true);
 mobileNavToggle.addEventListener('click', () => {
   setMobileNavCollapsed(!mobileSidebar.classList.contains('mobile-collapsed'), true);
 });
@@ -5748,12 +5711,6 @@ initStart();
 setInterval(() => { tick(); checkMoves(); refresh(); if (++uiN % 5 === 0){ if (state.tab === 'overview'){ renderMoves(); renderCC(); } if (state.tab === 'fleet') renderMoves(); } if (state.tab === 'market' && state.dirtyMarket) renderBook(); if (state.tab === 'ranking') renderRanking(); if (state.tab === 'alliances' && state.wallDirty) renderWall(); }, 200);
 setInterval(saveGame, 30000);
 window.addEventListener('pagehide', () => { saveGame(); pushCloud(); });
-/* Si la página Swap cambia la partida guardada, el juego recarga esos saldos
-   para no sobrescribirlos con su copia en memoria. */
-window.addEventListener('storage', e => {
-  if (e.key !== SAVE_KEY || !e.newValue) return;
-  if (loadGame(e.newValue)){ renderPlanetSelect(); render(); }
-});
 buildSky(document.getElementById('sky-start'),{tw:110,sh:7,sat:6,flare:true});
 buildSky(document.getElementById('sky-app'),{tw:40,sh:4,sat:3});
 // Botón "Panel": solo para la cuenta de administración y la de ayudante.

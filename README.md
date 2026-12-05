@@ -13,7 +13,6 @@ se retiraron para dar paso a jugadores reales.
 | Servidor | `src/api/handle.ts`, llamado desde `src/server.ts` para `/api/*` | Cuentas, sesiones, saldos, VIP, colas, flotas, cálculo de combates, resultados de expediciones y panel. |
 | Base de datos | D1 `xnova-evolution`, binding `DB` | Esquema en `db/schema.sql`. |
 | Panel | `public/admin.html` | 13 secciones. Requiere rol admin + contraseña del panel. |
-| Swap (demo) | `public/swap.html` | Precios ficticios. No mueve dinero real. |
 | Imágenes | `public/assets/` | WebP, rutas locales `/assets/...`. |
 | Economía | `docs/` | Niveles, VIP, token, swap, fases. |
 
@@ -76,7 +75,7 @@ soluciona ocultando el error solo en pantalla.
 
 | Fase | Estado |
 |---|---|
-| 0. Limpieza del swap | Completada (texto de términos provisional) |
+| 0. Swap | Retirado por completo. Se configurará dentro de la billetera como paso siguiente |
 | 1. Modo prueba | Aplicada; el botón se quita antes del lanzamiento |
 | 2. Niveles de cuenta | Aplicada |
 | 3. Puntos, batallas y VIP | Parcial (ver `docs/`) |
