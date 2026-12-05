@@ -1147,7 +1147,7 @@ let SAVE_KEY = saveKeyFor(currentUser());
 function saveGame(){
   try {
     const planetsForSave = state.planets.map(p => ({...p, res:{...p.res, token:state.token}}));
-    localStorage.setItem(SAVE_KEY, JSON.stringify({v:2, expFlights:state.expFlights, resQueue:state.resQueue, token:state.token, planets:planetsForSave, active:state.active, moves:state.moves, inbox:state.inbox, market:state.market, galaxy:state.galaxy, debris:state.debris, speed:state.speed, vipUntil:state.vipUntil,dark:state.dark,dmShips:state.dmShips,animOff:state.animOff, accountLevel:state.accountLevel, seasonMax:state.seasonMax, seasonStart:state.seasonStart, levelPts:state.levelPts, levelSince:state.levelSince, simSec:state.simSec, spent:state.spent, daily:state.daily, expLog:state.expLog, alliance:state.alliance, alliances:state.alliances, ranking:state.ranking, profile:state.profile, wallet:state.wallet, txs:state.txs, officers:state.officers, empireClass:state.empireClass, vacation:state.vacation, prod:state.prod, stats:state.stats, referrals:state.referrals}));
+    localStorage.setItem(SAVE_KEY, JSON.stringify({v:2, expFlights:state.expFlights, resQueue:state.resQueue, token:state.token, planets:planetsForSave, active:state.active, moves:state.moves, inbox:state.inbox, market:{own:state.market.own, lastUnit:state.market.lastUnit || {}}, galaxy:state.galaxy, debris:state.debris, speed:state.speed, vipUntil:state.vipUntil,dark:state.dark,dmShips:state.dmShips,animOff:state.animOff, accountLevel:state.accountLevel, seasonMax:state.seasonMax, seasonStart:state.seasonStart, levelPts:state.levelPts, levelSince:state.levelSince, simSec:state.simSec, spent:state.spent, daily:state.daily, expLog:state.expLog, alliance:state.alliance, alliances:state.alliances, ranking:state.ranking, profile:state.profile, wallet:state.wallet, txs:state.txs, officers:state.officers, empireClass:state.empireClass, vacation:state.vacation, prod:state.prod, stats:state.stats, referrals:state.referrals}));
     queueCloud();
     return true;
   } catch (err) { return false; }
@@ -1350,7 +1350,7 @@ function loadGame(override){
     if (d.vacation !== undefined) state.vacation = d.vacation;
     if (d.stats) state.stats = d.stats;
     if (d.referrals) state.referrals = d.referrals;
-    if (d.market) state.market = d.market;
+    if (d.market) state.market = {own: Array.isArray(d.market.own) ? d.market.own : [], rivals: [], lastUnit: d.market.lastUnit || {}};   // sin ofertas simuladas
     if (d.galaxy) state.galaxy = {g:d.galaxy.g || 1, s:d.galaxy.s || 1, looted:d.galaxy.looted || {}, colonies:d.galaxy.colonies || {}, dmg:d.galaxy.dmg || {}};
     if (d.debris) state.debris = d.debris;
     state.vipUntil = typeof d.vipUntil === 'number' ? d.vipUntil : 0;

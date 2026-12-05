@@ -487,6 +487,8 @@ function stripAuthoritativeSaveFields(data: any): any {
   delete data.dark;
   delete data.token;
   delete data.dmShips;
+  // Las ofertas de rivales eran simuladas: no se guardan ni se aceptan.
+  if (data.market && typeof data.market === "object") data.market = { own: Array.isArray(data.market.own) ? data.market.own : [], rivals: [], lastUnit: data.market.lastUnit || {} };
   for (const p of data.planets || []) if (p.res) delete p.res.token;
   return data;
 }
