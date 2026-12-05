@@ -1159,7 +1159,7 @@ function saveGame(){
 /* ---------- Partida en la base de datos (etapa A) ---------- */
 let cloudTimer = null, cloudBusy = false, cloudPending = false, cloudLast = null, cloudWaiters = [];
 let cloudBlockedUntil = 0, cloudRetryTimer = null;
-function queueCloud(){ if (cloudTimer) return; cloudTimer = setTimeout(() => { cloudTimer = null; pushCloud(); }, 4000); }
+function queueCloud(){ if (cloudTimer) return; cloudTimer = setTimeout(() => { cloudTimer = null; pushCloud(); }, 0); }
 function retryCloudAfterBlock(){
   if (cloudRetryTimer) return;
   const wait = Math.max(0, cloudBlockedUntil - Date.now());
@@ -1440,8 +1440,6 @@ function handleFase2Click(e){
       case 'hire': hireOfficer(act.dataset.off); return;
       case 'link-wallet': linkWallet(); return;
       case 'withdraw': withdraw(); return;
-      case 'simulate-deposit': simulateDeposit(); return;
-      case 'copy-deposit': copyText(DEPOSIT_ADDR, 'Dirección de depósito copiada.'); return;
       case 'copy-invite': copyText(inviteLink(), 'Enlace de invitación copiado.'); return;
       case 'set-avatar': state.profile.avatar = Number(act.dataset.idx); render(); setStatus('Avatar actualizado.'); return;
       case 'save-profile': saveProfile(); return;
@@ -2364,7 +2362,6 @@ const EMPIRE_CLASSES = {
   general:{name:'General', desc:'+15 % de ataque y escudo de naves en combates reales y en defensa del planeta.'},
   discoverer:{name:'Descubridor', desc:'+20 % de recompensas en expediciones.'}
 };
-const DEPOSIT_ADDR = '0x5a1Fc3B92e0D4e7C8aB9F1d2E3c4B5a6F7e8D9c0';   // dirección simulada
 const AVATAR_SHAPES = [
   '<polygon points="32,8 56,52 8,52"/>',
   '<circle cx="32" cy="32" r="22"/>',
@@ -2430,12 +2427,6 @@ async function withdraw(){
   addTx('Retiro a ' + a.slice(0, 6) + '…' + a.slice(-4), -amount, 'Pendiente (simulado)');
   render();
   setStatus('Retiro solicitado: ' + fmt(amount) + ' Tokens.');
-}
-function simulateDeposit(){
-  state.res.token += 100;
-  addTx('Depósito', 100, 'Completado (simulado)');
-  render();
-  setStatus('Depósito simulado: +100 Tokens.');
 }
 /* ============ PERFIL, REFERIDOS, AJUSTES Y DATOS ============ */
 function ensureFase5(){
@@ -2755,14 +2746,6 @@ function viewWallet(){
           <label class="field">Cantidad (mínimo 100 Tokens)<input class="input" id="w-amount" type="number" min="100" value="100"></label>
           <span class="muted" style="font-size:12px">Destino: ${w.address || 'vincula una wallet primero'}</span>
           <button class="btn" data-action="withdraw">Solicitar Retiro</button>
-        </div>
-      </section>
-      <section class="panel pad">
-        <h2 class="section-title" style="margin-top:0">Depositar</h2>
-        <div class="form-stack">
-          <span class="field">Dirección de depósito simulada (BSC)</span>
-          <div class="rows" style="word-break:break-all">${DEPOSIT_ADDR}</div>
-          <button class="btn inline" data-action="copy-deposit" style="width:auto;align-self:flex-start">Copiar</button>
         </div>
       </section>
     </div>
