@@ -1,7 +1,8 @@
  # XnovaEvolution
 
 Juego de estrategia espacial en el navegador: minas, edificios, investigación,
-naves, defensas, mercado, expediciones y pase VIP.
+naves, defensas, expediciones y pase VIP. El mercado P2P y los rivales simulados se
+retiraron para dar paso a jugadores reales.
 
 ## Cómo está hecho
 

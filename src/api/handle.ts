@@ -2248,9 +2248,6 @@ const unitAccelerate = async (request: Request, db: DB, defenseOnly = false): Pr
 const shipAccelerate: Route = (request, db) => unitAccelerate(request, db, false);
 const defenseAccelerate: Route = (request, db) => unitAccelerate(request, db, true);
 
-const SERVER_PLANET_NAMES = ["Nyx","Brenna","Hadar","Kessel","Orbis","Tarsa","Vael","Oriax"];
-const SERVER_PLAYERS = ["Orión_77","NovaKai","Ferrum_X","Lyra Nocturna","Sigma-9","Kael Vorn","ZeroDelta","Mirai_Q","Aster Ron","Tauro Prime","Vexa_12","Helio Dorn"];
-const SERVER_ALLIANCES = ["","","","NXS","VRD","ORB","AST"];
 const SERVER_COMBAT:Record<string,{a:number;sh:number;s:number;cargo:number;metal:number;crystal:number}> = {
   nc:{a:0,sh:10,s:4000,cargo:5000,metal:2000,crystal:2000},
   ng:{a:5,sh:25,s:12000,cargo:25000,metal:6000,crystal:6000},
@@ -2284,15 +2281,7 @@ function serverPlanet(id:string):any|null{
   if(!m)return null;
   const g=Number(m[1]),s=Number(m[2]),p=Number(m[3]);
   if(g<1||g>9||s<1||s>499||p<1||p>15)return null;
-  const r=serverRng(g*100003+s*1009+p*31+7);
-  if(r()>0.55)return {id,occupied:false};
-  const name=SERVER_PLANET_NAMES[Math.floor(r()*SERVER_PLANET_NAMES.length)]+" "+g+"."+s+"."+p;
-  const owner=SERVER_PLAYERS[Math.floor(r()*SERVER_PLAYERS.length)];
-  const alli=SERVER_ALLIANCES[Math.floor(r()*SERVER_ALLIANCES.length)];
-  return {id,occupied:true,name,owner,alli,
-    res:{metal:Math.floor(r()*250000),crystal:Math.floor(r()*150000),deut:Math.floor(r()*60000)},
-    fleet:{nc:Math.floor(r()*12),cz:Math.floor(r()*30),cr:Math.floor(r()*4),sp:Math.floor(r()*6)},
-    defense:{lm:Math.floor(r()*40)}};
+  return {id,occupied:false};
 }
 function serverApplyDamage(units:any[],damage:number):void{
   const total=units.reduce((n,u)=>n+Math.max(0,u.hp),0);
@@ -2410,97 +2399,8 @@ const fleetResolve:Route=async(request,db)=>{
     if(lvl<accountLevel)saved.data.levelSince=currentMs;
     saved.data.accountLevel=lvl;saved.data.levelPts=nextTotal-accumulated(lvl);
   }
-  const rivals=saved.data.ranking?.rivals;
-  const rival=Array.isArray(rivals)?rivals.find((x:any)=>x&&x.name===base.owner):null;
-  if(rival){
-    if(rival.accountLevel===undefined){rival.accountLevel=0;rival.levelPts=0;rival.levelSince=currentMs;rival.seasonMax=0;}
-    const rl=Math.max(0,Math.min(levelPoints.length-1,Number(rival.accountLevel)||0));
-    if(r.winner==="attacker"){
-      const rt=accumulated(rl)+(Number(rival.levelPts)||0),nt=Math.max(0,rt-Math.floor(rt*20/100));
-      let nl=0;while(nl<levelPoints.length-1&&nt>=accumulated(nl+1))nl++;
-      if(nl<rl)rival.levelSince=currentMs;rival.accountLevel=nl;rival.levelPts=nt-accumulated(nl);
-    }else{
-      rival.levelPts=(Number(rival.levelPts)||0)+50;
-      if(currentMs-(Number(rival.levelSince)||currentMs)>=3*24*3600*1000&&rival.levelPts>=levelPoints[rl]){
-        rival.levelPts-=levelPoints[rl];rival.accountLevel=rl+1;rival.seasonMax=Math.max(Number(rival.seasonMax)||0,rl+1);rival.levelSince=currentMs;
-      }
-    }
-  }
   if(!(await writePrizeSave(db,user.id,saved.data,saved.version)))return json({error:"Conflicto al guardar el resultado del combate."},409);
   return json({ok:true,data:JSON.stringify(saved.data),version:saved.version+1,result:r,loot,target:{id:targetId,name:base.name,owner:base.owner}});
-};
-
-const fleetHostileResolve:Route=async(request,db)=>{
-  const user=await currentUser(request,db);if(!user)return json({error:"No autorizado"},401);
-  const body=await readJson(request),moveId=String(body?.moveId||"");
-  if(!moveId||moveId.length>128)return json({error:"Movimiento no válido."},400);
-  await processUserTimedState(db,user.id,now(),true);
- const saved=await readPrizeSave(db,user.id);if(!saved)return json({error:"No se encontró la partida."},404);
-  const moves=Array.isArray(saved.data.moves)?saved.data.moves:[];
-  const index=moves.findIndex((m:any)=>m&&m.id===moveId&&m.owner==="enemy");
-  if(index<0)return json({error:"La flota hostil ya no está activa."},409);
-  const move=moves[index],currentMs=Date.now();
-  if(Number(move.endAt)>currentMs)return json({error:"La flota hostil todavía está en camino."},425);
-  if(saved.data.vacation){moves.splice(index,1);saved.data.moves=moves;if(!(await writePrizeSave(db,user.id,saved.data,saved.version)))return json({error:"Conflicto al procesar la protección de vacaciones."},409);return json({ok:true,vacation:true,data:JSON.stringify(saved.data),version:saved.version+1});}
-  const planet=saved.data.planets?.[0];if(!planet)return json({error:"No se encontró el planeta principal."},409);
-  const att:any={},def:any={};
-  for(const [k,n] of Object.entries(move.fleet||{})){if(!SERVER_COMBAT[k]||!Number.isInteger(n)||Number(n)<0||Number(n)>1e9)return json({error:"Flota hostil no válida."},409);if(Number(n)>0)att[k]=Number(n);}
-  for(const k of SAVE_UNIT_KEYS){const n=Number(planet.fleet?.[k]||0);if(SERVER_COMBAT[k]&&n>0)def[k]=n;}
-  const tech:any={};for(const k of ["cp","bl","lz","io","pl","hy"])tech[k]=Number(planet.lvl?.[k])||0;
-  const general=String(saved.data.empireClass||"")==="general"?1.15:1;
-  const r=serverCombat(att,{armas:0,escudos:0,blindaje:0},{...def},{armas:tech.cp,escudos:tech.bl,blindaje:0,lz:tech.lz,io:tech.io,pl:tech.pl},1,general);
-  for(const k of Object.keys(def))if(r.dEnd[k]!==undefined)planet.fleet[k]=r.dEnd[k];
-  const loot={metal:0,crystal:0,deut:0};
-  if(r.winner==="attacker"){
-    let capacity=Object.keys(r.aEnd).reduce((sum,k)=>sum+(r.aEnd[k]||0)*(SERVER_COMBAT[k]?.cargo||0),0)*(1+0.05*tech.hy);
-    for(const k of ["metal","crystal","deut"]){const take=Math.min(Math.floor(Number(planet.res?.[k]||0)*0.5),Math.max(0,Math.floor(capacity)));loot[k]=take;capacity-=take;planet.res[k]=Math.max(0,(Number(planet.res[k])||0)-take);}
-  }
-  const debris=r.debris;
-  if(debris.metal+debris.crystal>0){saved.data.debris=saved.data.debris||{};const id=String(planet.coords||"");const d=saved.data.debris[id]||(saved.data.debris[id]={metal:0,crystal:0});d.metal+=debris.metal;d.crystal+=debris.crystal;}
-  const debrisTotal=debris.metal+debris.crystal;
-  if(debrisTotal>=100000){
-    const chance=Math.min(20,Math.floor(debrisTotal/100000));
-    const hasMoon=(saved.data.planets||[]).some((p:any)=>p.moon&&p.parent===planet.coords);
-    if(!hasMoon&&saved.data.planets.length<20&&Math.random()*100<chance){
-      const lvl:any={},fleet:any={};
-      for(const k of [...SAVE_BUILD_KEYS,"en","cm","bl","es","cp","ap","lz","io","im","hd","hy","gv"])lvl[k]=0;
-      for(const k of SAVE_UNIT_KEYS)fleet[k]=0;
-      const baseName=String(planet.name||"Planeta").split(" [")[0];
-      saved.data.planets.push({name:"Luna · "+baseName,coords:String(planet.coords)+"L",parent:planet.coords,moon:true,queue:null,res:{metal:0,crystal:0,deut:0},lvl,fleet});
-    }
-  }
-  if(r.winner==="defender")saved.data.stats={...(saved.data.stats||{}),wins:(Number(saved.data.stats?.wins)||0)+1,mined:Number(saved.data.stats?.mined)||0};
-  const levelPoints=[1000,2000,5000,10000,25000,60000],accumulated=(level:number)=>levelPoints.slice(0,level).reduce((n,v)=>n+v,0);
-  const accountLevel=Math.max(0,Math.min(levelPoints.length-1,Number(saved.data.accountLevel)||0));
-  if(r.winner==="defender"){
-    saved.data.levelPts=(Number(saved.data.levelPts)||0)+50;
-    if(currentMs-(Number(saved.data.levelSince)||currentMs)>=3*24*3600*1000&&saved.data.levelPts>=levelPoints[accountLevel]&&accountLevel<levelPoints.length-1){
-      saved.data.levelPts-=levelPoints[accountLevel];saved.data.accountLevel=accountLevel+1;saved.data.seasonMax=Math.max(Number(saved.data.seasonMax)||0,accountLevel+1);saved.data.levelSince=currentMs;
-    }
-  }else{
-    const total=accumulated(accountLevel)+(Number(saved.data.levelPts)||0),pct=Number(saved.data.vipUntil||0)>currentMs?10:20,next=Math.max(0,total-Math.floor(total*pct/100));
-    let lvl=0;while(lvl<levelPoints.length-1&&next>=accumulated(lvl+1))lvl++;
-    if(lvl<accountLevel)saved.data.levelSince=currentMs;saved.data.accountLevel=lvl;saved.data.levelPts=next-accumulated(lvl);
-  }
-  const rival=Array.isArray(saved.data.ranking?.rivals)?saved.data.ranking.rivals.find((x:any)=>x&&x.name===move.rival):null;
-  if(rival){
-    if(rival.accountLevel===undefined){rival.accountLevel=0;rival.levelPts=0;rival.levelSince=currentMs;rival.seasonMax=0;}
-    const levels=[1000,2000,5000,10000,25000,60000],acc=(level:number)=>levels.slice(0,level).reduce((n,v)=>n+v,0);
-    const rl=Math.max(0,Math.min(levels.length-1,Number(rival.accountLevel)||0));
-    if(r.winner==="defender"){
-      const total=acc(rl)+(Number(rival.levelPts)||0),next=Math.max(0,total-Math.floor(total*30/100));
-      let nl=0;while(nl<levels.length-1&&next>=acc(nl+1))nl++;
-      if(nl<rl)rival.levelSince=currentMs;rival.accountLevel=nl;rival.levelPts=next-acc(nl);
-    }else{
-      rival.levelPts=(Number(rival.levelPts)||0)+50;
-      if(currentMs-(Number(rival.levelSince)||currentMs)>=3*24*3600*1000&&rival.levelPts>=levels[rl]&&rl<levels.length-1){
-        rival.levelPts-=levels[rl];rival.accountLevel=rl+1;rival.seasonMax=Math.max(Number(rival.seasonMax)||0,rl+1);rival.levelSince=currentMs;
-      }
-    }
-  }
-  moves.splice(index,1);saved.data.moves=moves;
-  if(!(await writePrizeSave(db,user.id,saved.data,saved.version)))return json({error:"Conflicto al guardar el combate defensivo."},409);
-  return json({ok:true,data:JSON.stringify(saved.data),version:saved.version+1,result:r,loot,rival:move.rival||null});
 };
 
 const fleetReturn:Route=async(request,db)=>{
@@ -2644,7 +2544,6 @@ const ROUTES: Record<string, Route> = {
   "POST /api/fleet/resolve": fleetResolve,
   "POST /api/fleet/mission-resolve": fleetMissionResolve,
   "POST /api/fleet/return": fleetReturn,
-  "POST /api/fleet/hostile-resolve": fleetHostileResolve,
   "POST /api/ship/accelerate": shipAccelerate,
   "POST /api/defense/accelerate": defenseAccelerate,
   "GET /api/admin/reserves": reservesGet,
@@ -2850,8 +2749,7 @@ async function runDueRoutes(db:DB,userId:string):Promise<void>{
  try{
   for(let i=0;i<5;i++){const e=await db.prepare("SELECT id FROM expeditions WHERE user_id=? AND rolled_at IS NULL AND ends_at<=? ORDER BY ends_at LIMIT 1").bind(userId,now()).first<{id:string}>();if(!e)break;const r=await expeditionRoll(req({action:"claim",expeditionId:e.id}),db,{} as ApiEnv);if(!r.ok)break;}
   for(let i=0;i<20;i++){const s=await readPrizeSave(db,userId);if(!s)break;const m=(s.data.moves||[]).find((x:any)=>Number(x?.endAt||0)<=Date.now());if(!m)break;let r:Response;
-   if(m.owner==="enemy")r=await fleetHostileResolve(req({moveId:m.id}),db,{} as ApiEnv);
-   else if(m.phase==="back")r=await fleetReturn(req({moveId:m.id}),db,{} as ApiEnv);
+   if(m.phase==="back")r=await fleetReturn(req({moveId:m.id}),db,{} as ApiEnv);
    else if(m.phase==="out"&&(m.mission==="attack"||m.mission==="recycle"))r=await fleetResolve(req({moveId:m.id}),db,{} as ApiEnv);
    else if(m.phase==="out"&&["transport","deploy","spy"].includes(String(m.mission)))r=await fleetMissionResolve(req({moveId:m.id}),db);
    else break;if(!r.ok)break;

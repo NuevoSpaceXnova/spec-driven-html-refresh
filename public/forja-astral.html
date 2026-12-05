@@ -739,9 +739,6 @@ body.anim-none *,body.anim-none *::before,body.anim-none *::after{animation:none
 .res-mini{width:20px;height:20px;object-fit:contain;flex:none}
 /* Mercado: compra por cantidad */
 #book .mk-buy{display:flex;align-items:flex-end;justify-content:space-between;gap:10px}
-#book .mk-qty{display:flex;flex-direction:column;gap:4px;min-width:0;flex:1}
-#book .mk-qty small,#book .mk-total small{font-size:11px;color:var(--text-secondary)}
-#book .mk-qty .qty{width:100%}
 #book .mk-total{display:flex;flex-direction:column;align-items:flex-end;gap:4px}
 #book .mk-total span{font:600 14px var(--font-mono);color:var(--text-primary)}
 </style>
@@ -871,7 +868,6 @@ const ICONS = {
   building:'<path d="M3 16V4.4l6-2.6 6 2.6V16"/><path d="M1.8 16h14.4M6.4 6.6h.01M11.6 6.6h.01M6.4 10h.01M11.6 10h.01M7.6 16v-3h2.8v3"/>',
   atom:'<circle cx="9" cy="9" r="1.6"/><ellipse cx="9" cy="9" rx="7.2" ry="2.9"/><ellipse cx="9" cy="9" rx="7.2" ry="2.9" transform="rotate(60 9 9)"/><ellipse cx="9" cy="9" rx="7.2" ry="2.9" transform="rotate(-60 9 9)"/>',
   globe:'<circle cx="9" cy="9" r="7"/><path d="M2 9h14M9 2c2.4 2.4 2.4 11.6 0 14M9 2c-2.4 2.4-2.4 11.6 0 14"/>',
-  market:'<path d="M3 6.2h11l-3-3M15 11.8H4l3 3"/>',
   rocket:'<path d="M9 1.8c2.6 1.6 3.8 4.3 3.6 8.2L9 13.8l-3.6-3.8C5.2 6.1 6.4 3.4 9 1.8z"/><circle cx="9" cy="7" r="1.4"/><path d="M5.4 10.2 3 12.6M12.6 10.2 15 12.6M7.4 13.8 6.8 16.2 9 15l2.2 1.2-.6-2.4"/>',
   people:'<circle cx="6.5" cy="6" r="2.5"/><circle cx="12.5" cy="6.8" r="2"/><path d="M2 15c.4-2.6 2.1-4 4.5-4s4.1 1.4 4.5 4M11 11.2c2.6-.4 4.5.9 5 3.8"/>',
   trophy:'<path d="M5 2.5h8v4.5a4 4 0 0 1-8 0z"/><path d="M5 4H2.5c0 2.5 1 3.5 2.8 3.8M13 4h2.5c0 2.5-1 3.5-2.8 3.8M9 11v3M6 15h6"/>',
@@ -1055,7 +1051,6 @@ const TABS = [
   {id:'shipyard',  label:'Astillero',      icon:'ship'},
   {id:'fleet',     label:'Flota',          icon:'rocket'},
   {id:'galaxy',    label:'Galaxia',        icon:'globe'},
-  {id:'market',    label:'Mercado',    icon:'market'},
   {id:'expeditions', label:'Expediciones', icon:'rocket'},
   {id:'alliances',  label:'Alianzas',     icon:'people'},
   {id:'ranking',    label:'Ranking',      icon:'trophy'},
@@ -1104,9 +1099,7 @@ const state = {
   lvl:makeLvl(true),
   last:performance.now(),
   fleet:makeFleet(),
-  market:{own:[], rivals:[]},
   galaxy:{g:1, s:1, looted:{}, colonies:{}, dmg:{}},
-  dirtyMarket:true,
   simSec:0,
   spent:0,
   daily:{day:0, p:{upgrade:0, ships:0, expe:0, offer:0}, c:{}},
@@ -1147,7 +1140,7 @@ let SAVE_KEY = saveKeyFor(currentUser());
 function saveGame(){
   try {
     const planetsForSave = state.planets.map(p => ({...p, res:{...p.res, token:state.token}}));
-    localStorage.setItem(SAVE_KEY, JSON.stringify({v:2, expFlights:state.expFlights, resQueue:state.resQueue, token:state.token, planets:planetsForSave, active:state.active, moves:state.moves, inbox:state.inbox, market:state.market, galaxy:state.galaxy, debris:state.debris, speed:state.speed, vipUntil:state.vipUntil,dark:state.dark,dmShips:state.dmShips,animOff:state.animOff, accountLevel:state.accountLevel, seasonMax:state.seasonMax, seasonStart:state.seasonStart, levelPts:state.levelPts, levelSince:state.levelSince, simSec:state.simSec, spent:state.spent, daily:state.daily, expLog:state.expLog, alliance:state.alliance, alliances:state.alliances, ranking:state.ranking, profile:state.profile, wallet:state.wallet, txs:state.txs, officers:state.officers, empireClass:state.empireClass, vacation:state.vacation, prod:state.prod, stats:state.stats, referrals:state.referrals}));
+    localStorage.setItem(SAVE_KEY, JSON.stringify({v:2, expFlights:state.expFlights, resQueue:state.resQueue, token:state.token, planets:planetsForSave, active:state.active, moves:state.moves, inbox:state.inbox, galaxy:state.galaxy, debris:state.debris, speed:state.speed, vipUntil:state.vipUntil,dark:state.dark,dmShips:state.dmShips,animOff:state.animOff, accountLevel:state.accountLevel, seasonMax:state.seasonMax, seasonStart:state.seasonStart, levelPts:state.levelPts, levelSince:state.levelSince, simSec:state.simSec, spent:state.spent, daily:state.daily, expLog:state.expLog, alliance:state.alliance, alliances:state.alliances, ranking:state.ranking, profile:state.profile, wallet:state.wallet, txs:state.txs, officers:state.officers, empireClass:state.empireClass, vacation:state.vacation, prod:state.prod, stats:state.stats, referrals:state.referrals}));
     queueCloud();
     return true;
   } catch (err) { return false; }
@@ -1350,7 +1343,6 @@ function loadGame(override){
     if (d.vacation !== undefined) state.vacation = d.vacation;
     if (d.stats) state.stats = d.stats;
     if (d.referrals) state.referrals = d.referrals;
-    if (d.market) state.market = d.market;
     if (d.galaxy) state.galaxy = {g:d.galaxy.g || 1, s:d.galaxy.s || 1, looted:d.galaxy.looted || {}, colonies:d.galaxy.colonies || {}, dmg:d.galaxy.dmg || {}};
     if (d.debris) state.debris = d.debris;
     state.vipUntil = typeof d.vipUntil === 'number' ? d.vipUntil : 0;
@@ -1375,8 +1367,6 @@ function loadGame(override){
     if (d.ranking) state.ranking = d.ranking;
     state.wallDirty = true;
     state.last = performance.now();
-    state.dirtyMarket = true;
-    ensureMarket();
     return true;
   } catch (err) { return false; }
 }
@@ -1391,7 +1381,6 @@ function resetUniverse(){
   state.moves = []; state.inbox = []; state.expLog = []; state.spent = 0; state.simSec = 0; state.resQueue = [];
   state.daily = {day:0, p:{upgrade:0, ships:0, expe:0, offer:0}, c:{}};
   state.alliance = null; state.alliances = []; state.ranking = null;
-  state.market = {own:[], rivals:[]};
   state.galaxy = {g:1, s:1, looted:{}, colonies:{}, dmg:{}};
   state.debris = {};
   state.sim = null; state.vacation = false; state.empireClass = null;
@@ -1400,7 +1389,7 @@ function resetUniverse(){
   state.referrals = []; state.stats = {wins:0, mined:0};
   state.shipTab = 'hangar'; state.fleetForm = null;
   state.prod = {mm:100,mc:100,ds:100,sol:100,fus:100};
-  ensureFase5(); ensureMarket(); ensureSocial(); ensureSim();
+  ensureFase5(); ensureSocial(); ensureSim();
   renderPlanetSelect();
   saveGame();
   render();
@@ -1417,9 +1406,6 @@ function handleFase2Click(e){
       case 'save': setStatus(saveGame() ? 'Partida guardada en este navegador.' : 'No se pudo guardar: el almacenamiento del navegador no está disponible.', false); return;
       case 'load': { const ok = loadGame(); render(); setStatus(ok ? 'Partida cargada.' : 'No hay partida guardada o no se pudo leer.', !ok); return; }
       case 'publish': publishOffer(); return;
-      case 'publish-ship': publishShip(); return;
-      case 'mkt-sub': mktState().sub = act.dataset.sub; render(); return;
-      case 'mkt-filter': mktState().filter = act.dataset.f; render(); return;
       case 'explore': exploreFromInputs(); return;
       case 'launch-exp': launchExpedition(); return;
       case 'exp-cancel': expeditionAction('cancel', act.dataset.id); return;
@@ -1440,7 +1426,6 @@ function handleFase2Click(e){
       case 'copy-deposit': copyText(DEPOSIT_ADDR, 'Dirección de depósito copiada.'); return;
       case 'swap': swap(); return;
       case 'copy-invite': copyText(inviteLink(), 'Enlace de invitación copiado.'); return;
-      case 'sim-referral': simReferral(); return;
       case 'set-avatar': state.profile.avatar = Number(act.dataset.idx); render(); setStatus('Avatar actualizado.'); return;
       case 'save-profile': saveProfile(); return;
       case 'rename-planet': renamePlanet(); return;
@@ -1510,8 +1495,6 @@ function handleFase2Click(e){
   if (b.dataset.ship) buildShips(b.dataset.ship);
   else if (b.dataset.spy) spyPlanet(b.dataset.spy);
   else if (b.dataset.attack) attackPlanet(b.dataset.attack);
-  else if (b.dataset.buy) buyOffer(b.dataset.buy);
-  else if (b.dataset.cancel) cancelOffer(b.dataset.cancel);
   else if (b.dataset.join) joinAlliance(b.dataset.join);
   else if (b.dataset.colonize) colonize(b.dataset.colonize);
   else if (b.dataset.open) openInbox(b.dataset.open);
@@ -1542,10 +1525,6 @@ const fmt2 = n => n.toLocaleString('es-ES',{minimumFractionDigits:2, maximumFrac
 
 
 /* ============ GALAXIA (simulación determinista por coordenadas) ============ */
-const PLAYERS = ['Orión_77','NovaKai','Ferrum_X','Lyra Nocturna','Sigma-9','Kael Vorn','ZeroDelta','Mirai_Q','Aster Ron','Tauro Prime','Vexa_12','Helio Dorn'];
-const ALLIANCES = ['','','','NXS','VRD','ORB','AST'];
-const PLANET_NAMES = ['Nyx','Brenna','Hadar','Kessel','Orbis','Tarsa','Vael','Oriax'];
-
 // Generador pseudoaleatorio mulberry32: misma semilla, mismos resultados
 function rng(seed){
   let a = seed >>> 0;
@@ -1559,18 +1538,7 @@ function rng(seed){
 
 function systemPlanets(g, s){
   const out = [];
-  for (let p = 1; p <= 15; p++){
-    const r = rng(g * 100003 + s * 1009 + p * 31 + 7);
-    const id = g + ':' + s + ':' + p;
-    if (r() > 0.55){ out.push({pos:p, id, occupied:false}); continue; }
-    const name = PLANET_NAMES[Math.floor(r() * PLANET_NAMES.length)] + ' ' + g + '.' + s + '.' + p;
-    const owner = PLAYERS[Math.floor(r() * PLAYERS.length)];
-    const alli = ALLIANCES[Math.floor(r() * ALLIANCES.length)];
-    const res = {metal:Math.floor(r()*250000), crystal:Math.floor(r()*150000), deut:Math.floor(r()*60000)};
-    const fleet = {nc:Math.floor(r()*12), cz:Math.floor(r()*30), cr:Math.floor(r()*4), sp:Math.floor(r()*6)};
-    const defense = {lm:Math.floor(r()*40)};
-    out.push({pos:p, id, occupied:true, name, owner, alli, res, fleet, defense});
-  }
+  for (let p = 1; p <= 15; p++) out.push({pos:p, id:g + ':' + s + ':' + p, occupied:false});
   return out;
 }
 
@@ -1610,178 +1578,6 @@ function closeModal(){
 }
 
 
-
-/* ============ MERCADO P2P ============ */
-function shipUnitValue(k){
-  const c = SHIPS[k].cost || {};
-  return (c.metal || 0) + (c.crystal || 0) + (c.deut || 0);
-}
-function randomShipOffer(){
-  const k = MOVE_SHIPS[Math.floor(Math.random() * MOVE_SHIPS.length)];
-  const qty = 1 + Math.floor(Math.random() * 25);
-  const price = Math.max(1, Math.round(qty * shipUnitValue(k) / 1000 * (0.7 + Math.random() * 0.4)));
-  return {id:'rs' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), owner:PLAYERS[Math.floor(Math.random() * PLAYERS.length)], kind:'ship', res:k, qty, price};
-}
-function randomOffer(){
-  if (Math.random() < 0.3) return randomShipOffer();
-  const res = RES[Math.floor(Math.random() * RES.length)];
-  const qty = Math.round((500 + Math.random() * 19500) / 100) * 100;
-  const price = Math.max(1, Math.round(qty * (0.2 + Math.random() * 0.3)));
-  return {id:'rv' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), owner:PLAYERS[Math.floor(Math.random() * PLAYERS.length)], res, qty, price};
-}
-function ensureMarket(){
-  if (!state.market.rivals || !state.market.rivals.length) state.market.rivals = Array.from({length:6}, () => randomOffer());
-  if (!state.market.own) state.market.own = [];
-  if (!state.market.rivals.some(o => o.kind === 'ship')) {
-    state.market.rivals = state.market.rivals.slice(0, 4).concat([randomShipOffer(), randomShipOffer()]);
-  }
-}
-function renderBook(){
-  const el = document.getElementById('book');
-  if (!el) return;
-  const M = mktState();
-  const total = state.market.rivals.length + state.market.own.length;
-  const mine = state.market.own.map(o => ({...o, mine:true}));
-  const others = state.market.rivals.map(o => ({...o, mine:false}));
-  let list = M.sub === 'own' ? mine : [...mine, ...others];
-  if (M.filter === 'ship') list = list.filter(o => o.kind === 'ship');
-  else if (M.filter !== 'all') list = list.filter(o => o.kind !== 'ship' && o.res === M.filter);
-  const q = M.q.trim().toLowerCase();
-  if (q) list = list.filter(o => mktName(o).toLowerCase().includes(q));
-  if (M.sort === 'price') list = [...list].sort((a, b) => a.price - b.price);
-  else if (M.sort === 'qty') list = [...list].sort((a, b) => b.qty - a.qty);
-  else list = [...list].reverse();
-  el.innerHTML = `<div class="mk-count">Mostrando ${fmt(list.length)} de ${fmt(total)} ofertas</div>` + (list.length
-    ? `<div class="mk-grid">${list.map(o => mktCardHTML(o, o.mine, M.sub === 'own')).join('')}</div>`
-    : `<div class="empty">${M.sub === 'own' ? 'No tienes ofertas publicadas.' : 'No hay ofertas que coincidan.'}</div>`);
-  state.dirtyMarket = false;
-}
-
-// Precio mínimo por unidad: la última oferta publicada de ese recurso, o la tabla si no hay ninguna
-const UNIT_MIN = {metal:0.10, crystal:0.20, deut:0.50};
-function unitMin(r){
-  const last = state.market && state.market.lastUnit ? state.market.lastUnit[r] : null;
-  return last != null ? last : UNIT_MIN[r];
-}
-function fmtUnit(v){ return (Math.round(v * 100) / 100).toLocaleString('es-ES', {minimumFractionDigits:0, maximumFractionDigits:2}); }
-function mkRes(){
-  const r = document.getElementById('m-res').value;
-  const min = unitMin(r);
-  const u = document.getElementById('m-unit');
-  u.min = min;
-  if (Number(u.value) < min) u.value = min;
-  document.getElementById('m-min').textContent = fmtUnit(min);
-  mkTotal();
-}
-function mkTotal(){
-  const q = Number(document.getElementById('m-qty').value) || 0;
-  const u = Number(document.getElementById('m-unit').value) || 0;
-  document.getElementById('m-total').textContent = fmtUnit(q * u);
-}
-async function publishOffer(){
-  const res = document.getElementById('m-res').value;
-  const qty = Math.floor(Number(document.getElementById('m-qty').value));
-  const unit = Math.round(Number(document.getElementById('m-unit').value) * 100) / 100;
-  const price = Math.round(qty * unit * 100) / 100;
-  if (!(qty > 0)) return setStatus('La cantidad debe ser mayor que 0.', true);
-  if (!(unit > 0)) return setStatus('El valor por unidad debe ser mayor que 0 TOKEN.', true);
-  if (unit < unitMin(res)) return setStatus('El valor mínimo por unidad de ' + RES_NAME[res] + ' es ' + fmtUnit(unitMin(res)) + ' TOKEN.', true);
-  if (state.res[res] < qty) return setStatus('No tienes suficiente ' + RES_NAME[res] + ' en el planeta.', true);
-  const fee = Math.ceil(price * (isVip() ? 0.05 : 0.15));   // comisión P2P sobre el precio total, en TOKEN
-  if (state.res.token < fee) return setStatus('Necesitas ' + fmt(fee) + ' TOKEN para pagar la comisión de publicación.', true);
-  if (!(await walletSpend(fee, 'Comisión P2P'))) return;
-  addTx('Comisión P2P', -fee, 'Completado');
-  state.res[res] -= qty;
-  state.market.own.push({id:'own' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), owner:'Tú', res, qty, price});
-  state.market.lastUnit = state.market.lastUnit || {};
-  state.market.lastUnit[res] = unit;
-  state.dirtyMarket = true;
-  bumpMission('offer', 1);
-  setStatus('Oferta publicada.');
-  renderBook();
-  refresh();
-}
-// Costo proporcional a la cantidad elegida de una oferta
-function offerCost(o, q){
-  return Math.max(1, Math.round(o.price * q / o.qty));
-}
-function offerQty(o){
-  const inp = document.querySelector('[data-mqty="' + o.id + '"]');
-  return Math.min(o.qty, Math.max(0, Math.floor(Number(inp && inp.value) || 0)));
-}
-async function buyOffer(id){
-  const o = state.market.rivals.find(x => x.id === id);
-  if (!o) return;
-  const q = offerQty(o);
-  if (!(q > 0)) return setStatus('Escribe una cantidad mayor que 0.', true);
-  const cost = offerCost(o, q);
-  if (state.res.token < cost) return setStatus('Te faltan ' + fmt(cost - state.res.token) + ' Tokens para esta compra.', true);
-  if (!(await walletSpend(cost, 'Compra en el mercado'))) return;
-  if (o.kind === 'ship') {
-    const P = activePlanet();
-    P.fleet[o.res] = (P.fleet[o.res] || 0) + q;
-  } else {
-    state.res[o.res] = Math.min(resourceCapacity(o.res), state.res[o.res] + q);
-  }
-  o.qty -= q;
-  o.price -= cost;
-  if (o.qty <= 0) state.market.rivals = state.market.rivals.filter(x => x.id !== id);
-  state.dirtyMarket = true;
-  setStatus('Compraste ' + fmt(q) + ' de ' + mktName(o) + ' por ' + fmt(cost) + ' Tokens.');
-  renderBook();
-  refresh();
-}
-// Actualiza el costo al cambiar la cantidad a comprar
-document.addEventListener('input', e => {
-  const inp = e.target.closest && e.target.closest('[data-mqty]');
-  if (!inp) return;
-  const o = state.market.rivals.find(x => x.id === inp.dataset.mqty);
-  const tot = document.querySelector('[data-mtotal="' + inp.dataset.mqty + '"]');
-  if (!o || !tot) return;
-  const q = Math.min(o.qty, Math.max(0, Math.floor(Number(inp.value) || 0)));
-  tot.textContent = q > 0 ? fmt(offerCost(o, q)) : '0';
-});
-function publishShip(){
-  const P = activePlanet();
-  const k = document.getElementById('ms-ship') ? document.getElementById('ms-ship').value : '';
-  const qty = Math.floor(Number(document.getElementById('ms-qty').value));
-  const price = Math.floor(Number(document.getElementById('ms-price').value));
-  if (!SHIPS[k] || !MOVE_SHIPS.includes(k)) return setStatus('Elige una nave válida.', true);
-  if (!isVip()) return setStatus('Solo las cuentas VIP pueden vender naves en el mercado.', true);
-  if (!(qty > 0)) return setStatus('La cantidad debe ser mayor que 0.', true);
-  if (!(price > 0)) return setStatus('El precio debe ser mayor que 0 Tokens.', true);
-  if ((P.fleet[k] || 0) < qty) return setStatus('No tienes suficientes ' + SHIPS[k].name + ' en el hangar de este planeta.', true);
-  P.fleet[k] -= qty;
-  state.market.own.push({id:'own' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), owner:'Tú', kind:'ship', res:k, qty, price, pl:state.active});
-  state.dirtyMarket = true;
-  bumpMission('offer', 1);
-  render();
-  setStatus('Nave publicada en el mercado.');
-}
-function cancelOffer(id){
-  const o = state.market.own.find(x => x.id === id);
-  if (!o) return;
-  if (o.kind === 'ship'){
-    const P = state.planets[o.pl] || activePlanet();
-    P.fleet[o.res] = (P.fleet[o.res] || 0) + o.qty;
-  } else {
-    state.res[o.res] = Math.min(resourceCapacity(o.res), state.res[o.res] + o.qty);
-  }
-  state.market.own = state.market.own.filter(x => x.id !== id);
-  state.dirtyMarket = true;
-  setStatus('Oferta cancelada. Recursos devueltos al planeta.');
-  renderBook();
-  refresh();
-}
-// Simulación: tus ofertas se venden con el tiempo y los jugadores simulados reponen el libro
-function marketTick(dt){
-  let changed = false;
-  state.market.own = state.market.own.filter(o => {
-    return true;
-  });
-  if (state.market.rivals.length < 6 && Math.random() < 0.02 * dt) { state.market.rivals.push(randomOffer()); changed = true; }
-  if (changed) state.dirtyMarket = true;
-}
 
 /* ============ VISTAS FASE 2 ============ */
 function setStatus(msg, bad){
@@ -2172,21 +1968,8 @@ function prizeFor(rank){
 }
 
 function ensureSocial(){
-  if (!state.alliances || !state.alliances.length){
-    state.alliances = [
-      {name:'Nexus Solar', tag:'NXS', members:['NovaKai','Kael Vorn','Sigma-9']},
-      {name:'Verdant Orbit', tag:'VRD', members:['Lyra Nocturna','Tauro Prime']},
-      {name:'Órbita Basalto', tag:'ORB', members:['Ferrum_X','Helio Dorn','Vexa_12']},
-      {name:'Pacto Astral', tag:'AST', members:['Aster Ron','ZeroDelta']}
-    ];
-  }
-  if (!state.ranking){
-    const names = PLAYERS.concat(['Draco_3','Lumen X','Rhea-Cy']).slice(0, 14);
-    state.ranking = {rivals: names.map(n => {
-      const al = state.alliances.find(a => a.members.includes(n));
-      return {name:n, alli: al ? al.tag : '', pts: Math.floor(2000 + Math.random() * 28000), rate: 0.5 + Math.random() * 6};
-    })};
-  }
+  if (!state.alliances) state.alliances = [];
+  if (!state.ranking) state.ranking = {rivals: []};
 }
 
 function rankEntries(){
@@ -2549,14 +2332,6 @@ function saveProfile(){
   render();
   setStatus('Nombre guardado.');
 }
-function simReferral(){
-  const used = state.referrals.map(r => r.name);
-  const pool = PLAYERS.filter(n => !used.includes(n));
-  const name = pool.length ? pool[Math.floor(Math.random() * pool.length)] : 'Comandante ' + (state.referrals.length + 1);
-  state.referrals.unshift({name, t:state.simSec, commission:15});
-  render();
-  setStatus('Nuevo referido: ' + name + '.');
-}
 function renamePlanet(){
   const name = (document.getElementById('cfg-name').value || '').trim();
   if (!name) return setStatus('El planeta necesita un nombre.', true);
@@ -2621,16 +2396,6 @@ function addLevelPoints(n){ addPointsTo(state, n); }
 function totalPoints(){ return totalOf(state); }
 function losePointsPct(pct){ losePctOf(state, isVip() ? pct / 2 : pct); }   // VIP: la pérdida se reduce a la mitad
 function checkLevelUp(){ checkLevelUpOf(state); }
-// Rivales (jugadores simulados de la demo). Tienen su propio nivel y progreso.
-function rivalNamed(name){ return ((state.ranking && state.ranking.rivals) || []).find(r => r.name === name); }
-function ensureRival(r){
-  if (r.accountLevel === undefined){ r.accountLevel = 0; r.levelPts = 0; r.levelSince = Date.now(); r.seasonMax = 0; }
-  return r;
-}
-function rivalPick(){
-  const l = (state.ranking && state.ranking.rivals) || [];
-  return l.length ? l[Math.floor(Math.random() * l.length)].name : null;
-}
 function checkSeason(){
   if (Date.now() - state.seasonStart < SEASON_MS) return;
   if (state.seasonMax < TENIENTE_LEVEL) state.accountLevel = 0;
@@ -2727,8 +2492,6 @@ function openVip(){
     <ul>
       <li>Producción de recursos +50 %.</li>
       <li>Construcciones e investigaciones +50 % más rápidas.</li>
-      <li>Comisión del mercado P2P de recursos: 5 % (free: 15 %).</li>
-      <li>Puede vender naves en el mercado P2P.</li>
       <li>Pérdida de puntos de nivel reducida a la mitad.</li>
     </ul>
     <p class="page-sub">${missing > 0 ? 'Te faltan ' + fmt(missing) + ' TOKEN para comprarlo.' : 'Tienes Tokens suficientes.'}</p>
@@ -2863,7 +2626,8 @@ function viewWallet(){
         <thead><tr><th>Fecha</th><th>Tipo</th><th class="r">Cantidad (Tokens)</th><th>Estado</th></tr></thead>
         <tbody>${txRows}</tbody>
       </table></div>
-    </section>`;
+    </section>
+    ${darkMatterView()}`;
 }
 
 function viewProfile(){
@@ -3273,7 +3037,6 @@ function tick(){
     const nextD = P.res.deut + netD;
     P.res.deut = netD < 0 ? Math.max(0, nextD) : (P.res.deut < capD ? Math.min(capD, nextD) : P.res.deut);
   });
-  marketTick(dt);
   simTick(dt);
 }
 
@@ -3283,7 +3046,6 @@ function simTick(dt){
   checkDay();
   processQueues();
   ensureSocial();
-  state.ranking.rivals.forEach(r => { r.pts += r.rate * sec; });
   if (state.alliance && Math.random() < 0.004 * dt){
     const entry = allianceEntry();
     const others = entry ? entry.members.filter(m => m !== 'Tú') : [];
@@ -3447,9 +3209,6 @@ function resolveAttack(T, att){
   Object.keys(r.dStart).forEach(k => { const lost = (r.dStart[k] || 0) - (r.dEnd[k] || 0); if (lost > 0) rec[k] = (rec[k] || 0) + lost; });
   if (r.debris.metal + r.debris.crystal > 0) addDebris(T.id, r.debris);
   if (r.winner === 'attacker') addLevelPoints(POINTS_WIN); else losePointsPct(POINTS_LOSS_ATTACK);
-  // Lado del rival dueño del planeta atacado
-  const rvT = rivalNamed(T.owner);
-  if (rvT){ ensureRival(rvT); if (r.winner === 'attacker') losePctOf(rvT, POINTS_LOSS_DEFENSE); else addPointsTo(rvT, POINTS_WIN); }
   const loot = {metal:0, crystal:0, deut:0};
   if (r.winner === 'attacker'){
     let cap = cargoOf(r.aEnd);
@@ -3472,42 +3231,6 @@ function attackPlanet(id){
   state.fleetForm={g:c[0]||1,s:c[1]||1,p:c[2]||1,mis:"attack"};
   state.tab="fleet";
   render();
-}
-
-// Ataque hostil al Planeta Principal: combate contra naves y defensas estacionadas
-function resolveHostile(m){
-  const P = state.planets[0];
-  const L = P.lvl;
-  const def = {};
-  UNIT_KEYS.forEach(k => { if ((P.fleet[k] || 0) > 0) def[k] = P.fleet[k]; });
-  const gen = state.empireClass === 'general' ? 1.15 : 1;
-  const r = simulateBattle(m.fleet, {armas:0, escudos:0, blindaje:0}, def,
-                           {armas:L.cp || 0, escudos:L.bl || 0, blindaje:0, lz:L.lz || 0, io:L.io || 0, pl:L.pl || 0},
-                           {def:{a:gen, sh:gen}});
-  if (r.winner === 'defender') state.stats.wins++;
-  if (r.winner === 'defender') addLevelPoints(POINTS_WIN); else losePointsPct(POINTS_LOSS_DEFENSE);
-  // Lado del rival que envió la flota hostil
-  const rvM = rivalNamed(m.rival);
-  if (rvM){ ensureRival(rvM); if (r.winner === 'defender') losePctOf(rvM, POINTS_LOSS_ATTACK); else addPointsTo(rvM, POINTS_WIN); }
-  Object.keys(def).forEach(k => { if (r.dEnd[k] !== undefined) P.fleet[k] = r.dEnd[k]; });
-  const loot = {metal:0, crystal:0, deut:0};
-  if (r.winner === 'attacker'){
-    let cap = cargoOf(r.aEnd);
-    RES.forEach(k => {
-      const take = Math.min(Math.floor(P.res[k] * 0.5), Math.max(0, Math.floor(cap)));
-      loot[k] = take; cap -= take; P.res[k] -= take;
-    });
-  }
-  const debris = r.debris;
-  if (debris.metal + debris.crystal > 0) addDebris(P.coords, debris);
-  // Escombros grandes pueden formar una luna en el planeta atacado
-  const total = debris.metal + debris.crystal;
-  if (total >= 100000){
-    const chance = Math.min(20, Math.floor(total / 100000));
-    if (Math.random() * 100 < chance && createMoon(0)) setStatus('¡Se ha formado una luna en tu planeta principal!');
-  }
-  pushInbox({kind:'battle', title:'Ataque hostil · Planeta Principal', t:state.simSec, data:null,
-    html: resultHTML(r) + lootRows(loot)});
 }
 
 /* ----- Espionaje ----- */
@@ -3649,15 +3372,7 @@ function fleetSummary(f){
 }
 function moveId(){ return 'mv' + Date.now().toString(36) + (moveSeq++); }
 function addMove(m){ state.moves.push(m); saveGame(); pushCloud(); renderMoves(); }
-function simulateIncoming(){
-  if (state.vacation) return setStatus('Modo Vacaciones activo: no hay ataques entrantes.', true);
-  if (state.moves.some(m => m.owner === 'enemy')) return setStatus('Ya hay una flota hostil en camino.', true);
-  const now = Date.now();
-  const fleet = {nc:3 + Math.floor(Math.random() * 5), cz:10 + Math.floor(Math.random() * 16), cr:2 + Math.floor(Math.random() * 5), sp:0, co:0};
-  addMove({id:moveId(), owner:'enemy', rival:rivalPick(), label:'Flota hostil → Planeta Principal', planet:0, startAt:now, endAt:now + 45000, fleet});
-  setStatus('Alerta: flota hostil detectada. Llega en 45 s.', true);
-  refresh();
-}
+
 // Devuelve naves y carga al planeta de origen
 function returnFleet(m){
   const P = state.planets[m.planet];
@@ -3724,20 +3439,6 @@ async function resolveFleetReturnServer(m){
     return true;
   }finally{m.resolving=false;}
 }
-async function resolveHostileServer(m){
-  if(m.resolving)return false;
-  m.resolving=true;
-  try{
-    const r=await fetch('/api/fleet/hostile-resolve',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({moveId:m.id})}).catch(()=>null);
-    const d=r?await r.json().catch(()=>({})):{};
-    if(!r||!r.ok){m.resolving=false;setStatus(d.error||'El servidor no pudo resolver la defensa.',true);return false;}
-    if(d.data){localStorage.setItem(SAVE_KEY,d.data);localStorage.setItem(cloudVerKey(),String(d.version));cloudLast=d.data;loadGame(d.data);}
-    if(d.result)pushInbox({kind:'battle',title:'Ataque hostil · Planeta Principal',t:state.simSec,data:null,html:resultHTML(d.result)+lootRows(d.loot||{metal:0,crystal:0,deut:0})});
-    saveGame();await pushCloud();refresh();
-    setStatus('Combate defensivo resuelto y guardado por el servidor.');
-    return true;
-  }finally{m.resolving=false;}
-}
 async function checkMoves(){
   if(checkingMoves)return;
   checkingMoves=true;
@@ -3759,7 +3460,6 @@ async function checkMoves(){
         await resolveFleetReturnServer(m);
         continue;
       }
-      if(m.owner==='enemy'){await resolveHostileServer(m);continue;}
       if(m.phase==='out'){if(processMission(m)==='remove')removed.add(m.id);continue;}
       returnFleet(m);removed.add(m.id);
     }
@@ -3960,18 +3660,8 @@ function jumpFleet(f){
 function phalanxScan(id){
   const P = activePlanet();
   if (!P.moon || (P.lvl.ph || 0) < 1) return setStatus('Necesitas un Sensor Phalanx en una luna.', true);
-  let h = 0;
-  for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  const r = rng(h + Math.floor(state.simSec / 900) * 7919);
   const rows = [`<div><span>Coordenadas</span><span>${id}</span></div>`];
-  if (r() < 0.4){
-    const who = PLAYERS[Math.floor(r() * PLAYERS.length)];
-    const kinds = ['Cazadores Ligeros', 'Cruceros', 'Sondas'];
-    rows.push(`<div><span>Flota de ${who}</span><span>${1 + Math.floor(r() * 30)} ${kinds[Math.floor(r() * kinds.length)]}</span></div>`);
-    rows.push(`<div><span>Llegada estimada</span><span>${mmss(60 + Math.floor(r() * 900))}</span></div>`);
-  } else {
-    rows.push('<div><span>Movimientos enemigos</span><span class="muted">Sin flotas detectadas</span></div>');
-  }
+  rows.push('<div><span>Movimientos enemigos</span><span class="muted">Sin flotas detectadas</span></div>');
   state.moves.filter(m => m.owner === 'own' && m.target === id).forEach(m => rows.push(`<div><span>Tu flota</span><span>${esc(m.label)}</span></div>`));
   openModal('Sensor Phalanx · ' + id, `<div class="rows">${rows.join('')}</div>`, null);
 }
@@ -5219,92 +4909,6 @@ function viewGalaxy(){
     <section class="panel" id="galaxy-table">${galaxyTable(g, s)}</section>`;
 }
 
-function mktState(){
-  if (!state.mkt) state.mkt = {sub:'explore', filter:'all', q:'', sort:'recent'};
-  return state.mkt;
-}
-const MK_ITEM = {metal:'mm', crystal:'mc', deut:'ds'};
-function mktName(o){ return o.kind === 'ship' ? SHIPS[o.res].name : RES_NAME[o.res]; }
-function mktCardHTML(o, mine, cancelable){
-  const isShip = o.kind === 'ship';
-  const item = isShip ? SHIPS[o.res] : (ITEMS[MK_ITEM[o.res]] || {icon:'cube'});
-  const img = isShip ? `assets/${shipFile(o.res)}.webp` : RES_MINI_IMG[o.res];
-  const unit = o.qty ? o.price / o.qty : 0;
-  return `<article class="mk-card${mine ? ' mine' : ''}">
-    <div class="mk-media">
-      ${icon(item.icon)}
-      <img class="mk-img" src="${img}" alt="" loading="lazy" onerror="this.remove()">
-      <span class="mk-tag">${isShip ? 'Nave' : 'Recurso'}</span>
-      <span class="mk-mult">x${fmt(o.qty)}</span>
-    </div>
-    <div class="mk-body">
-      <b>${mktName(o)}</b>
-      <div class="mk-price">
-        <div><small>Precio (Tokens)</small><span>${fmt(o.price)}</span></div>
-        <div><small>Por unidad</small><span>${unit.toFixed(3)}</span></div>
-      </div>
-      ${mine ? (cancelable ? `<button class="btn inline secondary" data-cancel="${o.id}">Cancelar</button>` : `<button class="btn inline secondary" disabled>Tu publicación</button>`) : `
-      <div class="mk-buy">
-        <label class="mk-qty"><small>Cantidad (máx. ${fmt(o.qty)})</small><input class="qty" type="number" min="1" max="${o.qty}" value="${o.qty}" data-mqty="${o.id}"></label>
-        <div class="mk-total"><small>Costo</small><span data-mtotal="${o.id}">${fmt(o.price)}</span></div>
-      </div>
-      <button class="btn" data-buy="${o.id}">Comprar</button>`}
-    </div>
-  </article>`;
-}
-function sellShips(){
-  const P = activePlanet();
-  const opts = MOVE_SHIPS.filter(k => (P.fleet[k] || 0) > 0)
-    .map(k => `<option value="${k}">${SHIPS[k].name} (${fmt(P.fleet[k])} disponibles)</option>`).join('');
-  return `
-    <section class="panel pad mk-sell">
-      <h2 class="section-title" style="margin-top:0">Publicar naves</h2>
-      ${isVip() ? '' : '<p class="muted" style="margin:0 0 12px;font-size:12px">Solo las cuentas VIP pueden vender naves en el mercado.</p>'}
-      ${opts ? `<div class="form-stack">
-        <label class="field">Nave a vender<select class="select full" id="ms-ship">${opts}</select></label>
-        <label class="field">Cantidad a vender<input class="input" id="ms-qty" type="number" min="1" value="1"></label>
-        <label class="field">Precio total (Tokens)<input class="input" id="ms-price" type="number" min="1" value="500"></label>
-        <button class="btn" data-action="publish-ship">Publicar naves</button>
-      </div>` : '<div class="empty">No tienes naves en el hangar de este planeta.</div>'}
-    </section>`;
-}
-function viewMarket(){
-  const M = mktState();
-  const subs = [['explore','Explorar'],['sell','Vender recursos'],['sellship','Vender naves'],['own','Mis listados'],['dark','Materia Oscura']];
-  const subBtns = subs.map(([id, l]) =>
-    `<button class="btn inline${M.sub === id ? '' : ' secondary'}" data-action="mkt-sub" data-sub="${id}" ${M.sub === id ? 'disabled' : ''}>${l}</button>`).join('');
-  const filters = [['all','Todos'],['metal','Metal'],['crystal','Cristal'],['deut','Deuterio'],['ship','Naves']].map(([id, l]) =>
-    `<button class="btn inline${M.filter === id ? '' : ' secondary'}" data-action="mkt-filter" data-f="${id}" ${M.filter === id ? 'disabled' : ''}>${l}</button>`).join('');
-  const sortOpts = [['recent','Más recientes'],['price','Precio: menor a mayor'],['qty','Cantidad: mayor a menor']]
-    .map(([v, l]) => `<option value="${v}" ${M.sort === v ? 'selected' : ''}>${l}</option>`).join('');
-  const sell = `
-    <section class="panel pad mk-sell">
-      <h2 class="section-title" style="margin-top:0">Publicar oferta</h2>
-      <div class="form-stack">
-        <label class="field">Recurso a vender
-          <select class="select full" id="m-res" onchange="mkRes()">${RES.map(r => `<option value="${r}">${RES_NAME[r]}</option>`).join('')}</select>
-        </label>
-        <label class="field">Cantidad a vender<input class="input" id="m-qty" type="number" min="1" value="1000" oninput="mkTotal()"></label>
-        <label class="field">Valor por unidad (TOKEN)<input class="input" id="m-unit" type="number" step="0.01" min="${unitMin(RES[0])}" value="${unitMin(RES[0])}" oninput="mkTotal()"></label>
-        <p class="muted" style="margin:0;font-size:12px">Mínimo por unidad: <span id="m-min">${unitMin(RES[0])}</span> TOKEN</p>
-        <p class="page-sub" style="margin:0">Total: <span class="mono" id="m-total">${fmtUnit(unitMin(RES[0]) * 1000)}</span> TOKEN</p>
-        <button class="btn" data-action="publish">Publicar Venta</button>
-      </div>
-    </section>`;
-  const explore = `
-    <div class="mk-toolbar">
-      <input class="input" id="mk-q" type="search" placeholder="Buscar por recurso o nave…" value="${esc(M.q)}">
-      <select class="select" id="mk-sort" aria-label="Ordenar">${sortOpts}</select>
-    </div>
-    <div class="mk-filters">${filters}</div>
-    <div id="book"></div>`;
-  return `
-    <h1 class="page-title">Mercado</h1>
-    <p class="page-sub">Ofertas y compra de recursos entre jugadores. Tokens disponibles: <span class="mono" data-bind="res:token"></span></p>
-    <p id="status" class="page-sub"></p>
-    <div class="inline-form" style="margin-bottom:16px">${subBtns}</div>
-    ${M.sub === 'sell' ? sell : M.sub === 'sellship' ? sellShips() : M.sub === 'dark' ? darkMatterView() : explore}`;
-}
 // Materia Oscura: cajas que se compran a la administración con TOKEN. Cantidad aún por definir.
 const DARK_BOXES = [
   {usd:1,  dm:10,   name:'Frasco de Materia Oscura', img:'assets/caja-materia-1.webp'},
@@ -5356,7 +4960,6 @@ const VIEWS = {
   shipyard:   viewShipyard,
   fleet:      viewFleet,
   galaxy:     viewGalaxy,
-  market:     viewMarket,
   expeditions: () => viewExpeditions(),
   alliances:  () => viewAlliances(),
   ranking:    () => viewRanking(),
@@ -5513,7 +5116,6 @@ function refreshExtra(){
 }
 
 function afterRender(){
-  if (state.tab === 'market') renderBook();
   if (state.tab === 'expeditions') renderLog();
   if (state.tab === 'alliances') { renderWall(); }
   if (state.tab === 'overview'){ renderMoves(); renderCC(); }
@@ -5763,7 +5365,7 @@ const NAV_GROUPS = {
   tech:     {label:'Tecnología', icon:'atom', children:[['research','Investigación'],['tree','Árbol Tecnológico']], extra:[]},
   fleetdef: {label:'Flota y defensa', icon:'rocket', children:[['shipyard','Astillero'],['fleet','Flota']], extra:[]}
 };
-const NAV_ORDER = ['overview','planet','tech','fleetdef','galaxy','alliances','market','expeditions','ranking','simulator','empire'];
+const NAV_ORDER = ['overview','planet','tech','fleetdef','galaxy','alliances','expeditions','ranking','simulator','empire'];
 function navItemHTML(t){
   return `<button class="nav-item${state.tab === t.id ? ' active' : ''}" data-tab="${t.id}"${state.tab === t.id ? ' aria-current="page"' : ''}>${icon(t.icon)}<span class="label">${t.label}</span></button>`;
 }
@@ -5869,21 +5471,18 @@ viewEl.addEventListener('change', e => {
   if (e.target.id === 'cfg-file') readCfgFile(e.target.files[0]);
 });
 viewEl.addEventListener('input', () => { if (state.tab === 'fleet'){ syncFleetDraft(); updateFleetCalc(); } });
-viewEl.addEventListener('input', e => { if (e.target.id === 'mk-q'){ mktState().q = e.target.value; renderBook(); } });
-viewEl.addEventListener('change', e => { if (e.target.id === 'mk-sort'){ mktState().sort = e.target.value; renderBook(); } });
 viewEl.addEventListener('change', e => { if (e.target.id === 'f-mis' || e.target.id === 'f-own'){ syncFleetDraft(); updateFleetCalc(); } });
 
 loadGame();
 ensureFase5();
 ensurePlanets();
-ensureMarket();
 ensureSocial();
 ensureSim();
 renderPlanetSelect();
 document.getElementById('planet').addEventListener('change', e => switchPlanet(Number(e.target.value)));
 render();
 initStart();
-setInterval(() => { tick(); checkMoves(); refresh(); if (++uiN % 5 === 0){ if (state.tab === 'overview'){ renderMoves(); renderCC(); } if (state.tab === 'fleet') renderMoves(); } if (state.tab === 'market' && state.dirtyMarket) renderBook(); if (state.tab === 'ranking') renderRanking(); if (state.tab === 'alliances' && state.wallDirty) renderWall(); }, 200);
+setInterval(() => { tick(); checkMoves(); refresh(); if (++uiN % 5 === 0){ if (state.tab === 'overview'){ renderMoves(); renderCC(); } if (state.tab === 'fleet') renderMoves(); } if (state.tab === 'ranking') renderRanking(); if (state.tab === 'alliances' && state.wallDirty) renderWall(); }, 200);
 setInterval(saveGame, 30000);
 window.addEventListener('pagehide', () => { saveGame(); pushCloud(); });
 /* Si la página Swap cambia la partida guardada, el juego recarga esos saldos
