@@ -31,3 +31,17 @@ export const SHIP_COSTS: Record<string, [number, number, number]> = {
 export function levelCost(base: number, factor: number, level: number): number {
   return Math.floor(base * Math.pow(factor, level - 1)) * 10;
 }
+
+// ===== EVENTO METEORITO =====
+// Evento de la fase de simulación. Lo decide y lo liquida el servidor (src/api/handle.ts).
+export const METEOR_EVENT = {
+  MIN_INTERVAL_HOURS: 4,
+  MAX_INTERVAL_HOURS: 12,
+  DECISION_WINDOW_MINUTES: 10,
+  TOKEN_REWARD: 0.5,
+  METAL_REWARD_MULT: 0.10,
+  CRYSTAL_REWARD_MULT: 0.10,
+  PENALTY_MULT: 0.05,
+  RISK_CHANCE: 0.30,
+  SPAWN_CHANCE: 0.25,
+};
