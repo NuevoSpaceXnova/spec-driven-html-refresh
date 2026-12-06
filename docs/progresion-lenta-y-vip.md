@@ -1,5 +1,7 @@
 # Progresión lenta y beneficios VIP · XnovaEvolution
 
+> **Estado (revisión del 4/12/2026):** el modo demo, el modo prueba, los rivales simulados, las alianzas y los mensajes simulados, y el swap de `public/swap.html` se retiraron del juego. Lo que este documento describe como demo, modo prueba o swap pertenece al prototipo anterior. El swap se configurará dentro de la billetera como paso siguiente; las decisiones pendientes siguen en su sección correspondiente.
+
 Este documento registra la decisión de diseño de que el juego se juegue con progresión lenta y segura, y los beneficios del pase VIP que motivan la inversión. Los valores numéricos están marcados como **Pendiente**.
 
 Complementa a `docs/economia-niveles-puntos.md` (niveles, comisiones, puntos y control de precio), `docs/fases-jugabilidad.md` (fases y tiempos) y `docs/flujo-token-mercado-retiros.md` (flujo del token, pools y retiros).

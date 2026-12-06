@@ -1,5 +1,7 @@
 # Economía, niveles y puntos · XnovaEvolution
 
+> **Estado (revisión del 4/12/2026):** el modo demo, el modo prueba, los rivales simulados, las alianzas y los mensajes simulados, y el swap de `public/swap.html` se retiraron del juego. Lo que este documento describe como demo, modo prueba o swap pertenece al prototipo anterior. El swap se configurará dentro de la billetera como paso siguiente; las decisiones pendientes siguen en su sección correspondiente.
+
 Este documento registra las decisiones tomadas sobre la economía y la progresión del juego, y las decisiones que todavía están pendientes. Las secciones marcadas como **Pendiente** no deben implementarse hasta confirmarse. Las secciones marcadas como **Propuesta** esperan aprobación.
 
 Complementa a `docs/progresion-lenta-y-vip.md` (beneficios VIP), `docs/fases-jugabilidad.md` (fases y tiempos) y `docs/flujo-token-mercado-retiros.md` (flujo del token, pools y retiros).

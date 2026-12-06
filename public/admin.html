@@ -72,7 +72,6 @@
     <button type="button" data-tab="multicuentas">Multicuentas</button>
     <button type="button" data-tab="materia">Materia oscura (ventas de cajas)</button>
     <button type="button" data-tab="registro">Registro de acciones</button>
-    <button type="button" data-tab="pruebas">Herramientas de prueba</button>
     <button type="button" data-tab="reservas" hidden>Reservas de expedición</button>
     <button type="button" data-tab="ayudantes" hidden>Ayudantes</button>
   </nav>
@@ -150,11 +149,6 @@
       <p>Quién hizo cada cambio en el panel (precio, pagos, roles y permisos) y cuándo.</p>
       <div class="empty">Sin acciones registradas todavía.</div>
     </section>
-    <section id="pruebas">
-      <h2>Herramientas de prueba</h2>
-      <p>Herramientas temporales del modo prueba. Se quitan antes del lanzamiento oficial.</p>
-      <div class="empty">Sin herramientas todavía.</div>
-    </section>
     <section id="reservas" hidden>
       <h2>Reservas de expedición</h2>
       <p>TOKEN y materia oscura que las expediciones pueden encontrar. Cada hallazgo sale de la reserva y se elige entre el mínimo y el máximo. Cuando la reserva llega a cero, las expediciones siguen, pero sin esos hallazgos.</p>
@@ -181,7 +175,7 @@
     precio: 'Precio del TOKEN', temporadas: 'Temporadas', jugadores: 'Jugadores', premios: 'Asignar premios',
     movimientos: 'Movimientos de TOKEN', mercado: 'Mercado', limites: 'Límites de compra y venta',
     multicuentas: 'Multicuentas', materia: 'Materia oscura (ventas de cajas)',
-    registro: 'Registro de acciones', pruebas: 'Herramientas de prueba'
+    registro: 'Registro de acciones'
   };
   var SECTION_KEYS = Object.keys(SECTION_LABELS);
   var who = document.getElementById('who');

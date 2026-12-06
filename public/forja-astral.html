@@ -10,7 +10,7 @@
 <style>
 /* ======================================================================
    XNOVAEVOLUTION · Consola táctica (hard sci-fi)
-   VERSIÓN DE PRUEBA: paleta negro, morado y azul con degradados.
+   Paleta: negro, morado y azul con degradados.
    ====================================================================== */
 :root{
   /* Fondos */
@@ -1141,7 +1141,6 @@ const state = {
 const VIP_PRICE_USD = 15;                                   // precio fijo del pase VIP en USD
 const TOKEN_USD = 0.000152;                                 // precio vigente del TOKEN en USD
 const VIP_COST = Math.round(VIP_PRICE_USD / TOKEN_USD);    // 98.684 TOKEN al precio actual
-const VIP_DAYS_MS = 30 * 86400000;                         // 30 días reales desde la activación
 // Memoria del navegador: solo sirve para la sesión abierta. La partida vive en el servidor.
 let saveCache = null;          // última partida recibida o guardada
 let cloudVer = 0;              // versión confirmada por el servidor
@@ -1541,17 +1540,8 @@ const fmt2 = n => n.toLocaleString('es-ES',{minimumFractionDigits:2, maximumFrac
 
 
 
-/* ============ GALAXIA (simulación determinista por coordenadas) ============ */
-// Generador pseudoaleatorio mulberry32: misma semilla, mismos resultados
-function rng(seed){
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6D2B79F5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+/* ============ GALAXIA (generada de forma determinista por coordenadas) ============ */
+
 
 function systemPlanets(g, s){
   const out = [];
@@ -1597,10 +1587,7 @@ function closeModal(){
 
 
 /* ============ MERCADO P2P ============ */
-function shipUnitValue(k){
-  const c = SHIPS[k].cost || {};
-  return (c.metal || 0) + (c.crystal || 0) + (c.deut || 0);
-}
+
 function ensureMarket(){
   if (!state.market.rivals) state.market.rivals = [];
   if (!state.market.own) state.market.own = [];
@@ -1980,14 +1967,13 @@ function viewExpeditions(){
     </div>
     <section class="panel pad" style="margin-top:16px">
       <h2 class="section-title" style="margin-top:0">Misiones Diarias</h2>
-      <p class="page-sub" style="margin:0 0 8px">Se reinician cada 24 horas simuladas.</p>
+      <p class="page-sub" style="margin:0 0 8px">Se reinician cada 24 horas de juego.</p>
       ${MISSIONS.map(missionRow).join('')}
     </section>`;
 }
 
 /* RENDER Y EVENTOS */
 /* ============ ALIANZAS Y FORTALEZAS ============ */
-const ALLIANCE_MSGS = ['Fortaleza lista para el tributo.','¿Alguien tiene sondas de sobra?','Buen trabajo en el Espacio Profundo.','Atentos a los piratas en la posición 16.','Reunión de flota mañana a esta hora.'];
 
 function allianceEntry(){
   return state.alliance ? state.alliances.find(a => a.tag === state.alliance.tag) : null;
@@ -2193,7 +2179,6 @@ function viewRanking(){
 /* Simulación por tick: el tiempo simulado avanza con el factor de velocidad */
 
 /* ============ PLANETAS, FLOTAS Y ALERTAS ============ */
-const RES_TECH = TECH_KEYS;     // la investigación es común a todos los planetas
 let uiN = 0;
 let moveSeq = 0;
 const mmss = s => durHMS(s);
@@ -2353,9 +2338,9 @@ function openInbox(id){
 const DAY = 86400;
 const OFFICERS = {
   geo:{name:'Geólogo', icon:'cube', cost:30, timed:true,
-       desc:'+15 % de producción en Mina de Metal, Mina de Cristal y Sintetizador de Deuterio. Dura 7 días simulados.'},
+       desc:'+15 % de producción en Mina de Metal, Mina de Cristal y Sintetizador de Deuterio. Dura 7 días de juego.'},
   eng:{name:'Ingeniero', icon:'bolt', cost:30, timed:true,
-       desc:'+20 % de producción de energía en la Planta Solar. Dura 7 días simulados.'},
+       desc:'+20 % de producción de energía en la Planta Solar. Dura 7 días de juego.'},
   adm:{name:'Almirante', icon:'ship', cost:40, timed:false,
        desc:'+2 flotas simultáneas máximas (base 2). Permanente.'},
   tec:{name:'Tecnócrata', icon:'atom', cost:40, timed:false,
@@ -2387,7 +2372,7 @@ function offStatus(k){
 }
 function maxFleets(){ return 2 + (officerOn('adm') ? 2 : 0); }
 function effEs(){ return state.lvl.es + (officerOn('tec') ? 2 : 0); }
-function expMult(){ return state.empireClass === 'discoverer' ? 1.2 : 1; }
+
 
 async function hireOfficer(k){
   const O = OFFICERS[k];
@@ -2409,7 +2394,7 @@ function setClass(c){
   setStatus('Clase activa: ' + EMPIRE_CLASSES[c].name + '.');
 }
 
-/* Billetera simulada: no mueve fondos reales */
+/* Historial de movimientos mostrado en la billetera; el saldo lo confirma el servidor */
 function addTx(type, amount, status){
   state.txs.unshift({t:state.simSec, type, amount, status});
   if (state.txs.length > 100) state.txs.length = 100;
@@ -2512,11 +2497,7 @@ const POINTS_WIN = 50;          // puntos por ganar un ataque o una defensa
 const POINTS_LOSS_ATTACK = 30;  // % de tus puntos que pierdes si pierdes un ataque
 const POINTS_LOSS_DEFENSE = 20; // % de tus puntos que pierdes si pierde tu defensa
 const MIN_LEVEL_MS = 3 * 24 * 3600 * 1000;   // tiempo mínimo en cada nivel antes de poder subir
-function setAccountLevel(n){
-  state.accountLevel = n;
-  state.seasonMax = Math.max(state.seasonMax, n);
-  state.levelSince = Date.now();
-}
+
 // Puntos totales de una cuenta = niveles completados + progreso actual. Sirve para el jugador y para los rivales.
 function accumulatedAt(L){ let a = 0; for (let i = 0; i < L; i++) a += LEVEL_POINTS[i]; return a; }
 function totalOf(h){ return accumulatedAt(h.accountLevel) + h.levelPts; }
@@ -2543,7 +2524,7 @@ function setTotalOf(h, t){
 function losePctOf(h, pct){ const total = totalOf(h); setTotalOf(h, total - Math.floor(total * pct / 100)); }
 // Jugador
 function addLevelPoints(n){ addPointsTo(state, n); }
-function totalPoints(){ return totalOf(state); }
+
 function losePointsPct(pct){ losePctOf(state, isVip() ? pct / 2 : pct); }   // VIP: la pérdida se reduce a la mitad
 function checkLevelUp(){ checkLevelUpOf(state); }
 function checkSeason(){
@@ -2726,13 +2707,12 @@ function viewEmpire(){
 
 function viewWallet(){
   const w = state.wallet;
-  const resOpts = RES.map(r => `<option value="${r}">${RES_NAME[r]}</option>`).join('');
   const txRows = state.txs.length
     ? state.txs.map(t => `<tr><td class="mono-cell">${fmtClock(t.t)}</td><td>${esc(t.type)}</td><td class="r mono-cell">${t.amount > 0 ? '+' : ''}${fmt(t.amount)}</td><td>${esc(t.status)}</td></tr>`).join('')
     : '<tr><td colspan="4" class="muted">Sin operaciones todavía.</td></tr>';
   return `
     <h1 class="page-title">Billetera</h1>
-    <p class="page-sub">Billetera simulada: las operaciones no envían fondos reales.</p>
+    <p class="page-sub">La billetera se configurará en un paso posterior. Todavía no se envían fondos reales.</p>
     <p id="status" class="page-sub"></p>
     <section class="panel pad">
       <div class="kpis" style="margin:0">
@@ -2969,12 +2949,7 @@ function queuedTechTarget(id){ return state.resQueue.filter(x => x.id === id).re
 function resTargetOf(id){ return queuedTechTarget(id) + 1; }
 function resQueueEnd(){ const q = state.resQueue; return q.length ? q[q.length - 1].end : 0; }
 // Todas las investigaciones son del imperio: todos los planetas (no lunas) tienen el mismo nivel
-function unifyTechLevels(){
-  TECH_KEYS.forEach(id => {
-    const m = maxTechLevel(id);
-    state.planets.forEach(P => { if (!P.moon && (P.lvl[id] || 0) < m) P.lvl[id] = m; });
-  });
-}
+
 // Paga la investigación al entrar en la cola; el nivel sube cuando termina su reloj
 async function queueResearch(id){
   if (!reqMet(id)) return refresh();
@@ -3181,15 +3156,6 @@ function simTick(dt){
   checkDay();
   processQueues();
   ensureSocial();
-  if (state.alliance && Math.random() < 0.004 * dt){
-    const entry = allianceEntry();
-    const others = entry ? entry.members.filter(m => m !== 'Tú') : [];
-    if (others.length){
-      state.alliance.msgs.push({author:others[Math.floor(Math.random() * others.length)], text:ALLIANCE_MSGS[Math.floor(Math.random() * ALLIANCE_MSGS.length)], t:state.simSec});
-      if (state.alliance.msgs.length > 50) state.alliance.msgs.splice(0, state.alliance.msgs.length - 50);
-      state.wallDirty = true;
-    }
-  }
 }
 
 /* ============ PLANETAS, LUNAS Y ESCOMBROS ============ */
@@ -3203,17 +3169,7 @@ function ensurePlanets(){
 }
 
 // Crea una luna en el planeta indicado (una por planeta)
-function createMoon(idx){
-  const P = state.planets[idx];
-  if (!P || P.moon) return false;
-  if (state.planets.some(x => x.moon && x.parent === P.coords)) return false;
-  const base = P.name.split(' [')[0];
-  const moon = {name:'Luna · ' + base, coords:P.coords + 'L', parent:P.coords, moon:true, queue:null,
-                res:{metal:0,crystal:0,deut:0}, lvl:makeLvl(false), fleet:makeFleet()};
-  state.planets.push(moon);
-  renderPlanetSelect();
-  return true;
-}
+
 
 function addDebris(id, d){
   const D = state.debris[id] = state.debris[id] || {metal:0, crystal:0};
@@ -3653,7 +3609,7 @@ function processMission(m){
 }
 
 /* ----- Despacho de flotas (pestaña Flota) ----- */
-function valOf(id){ const el = document.getElementById(id); return el ? el.value : ''; }
+
 /* ----- Pestaña Flota: asistente de 3 pasos (seleccionar naves, destino y misión, confirmar) ----- */
 const FLEET_STEPS = [[1,'Seleccionar naves'],[2,'Destino y misión'],[3,'Confirmar']];
 function fleetDraft(){
@@ -3846,10 +3802,10 @@ function simDataOf(p){
 function unitOk(id){ return reqOk(unitReqs(id)); }
 // Materia oscura para desbloquear naves de ataque: se paga una sola vez por tipo de nave
 const DM_SHIP = {bt:5, ac:12, bm:7, de:30, dr:150, gc:10, cpl:40, cg:25};
-// Datos de prueba de velocidad (unidades por hora de vuelo); reemplazar por los valores de diseño
-const SHIP_SPEED_TEST = {cz:12500, ch:10000, nc:7500, ng:7500, cr:15000, bt:10000, ac:6000, bm:4000, de:9000, dr:5000, rc:2000, sp:100000, co:2500};
-function shipSpeed(id){ return SHIP_SPEED_TEST[id] != null ? SHIP_SPEED_TEST[id] : 5000; }
-// Tiempo de construcción simulado: proporcional al costo y más corto con un Astillero mayor
+// Velocidad de las naves en unidades por hora de vuelo. Valores provisionales: falta la confirmación de diseño.
+const SHIP_SPEEDS = {cz:12500, ch:10000, nc:7500, ng:7500, cr:15000, bt:10000, ac:6000, bm:4000, de:9000, dr:5000, rc:2000, sp:100000, co:2500};
+function shipSpeed(id){ return SHIP_SPEEDS[id] != null ? SHIP_SPEEDS[id] : 5000; }
+// Tiempo de construcción: proporcional al costo y más corto con un Astillero mayor
 function shipBuildSeconds(id, n){
   const S = SHIPS[id];
   const unit = ((S.cost.metal || 0) + (S.cost.crystal || 0)) / (0.7 * (1 + 0.5 * ((state.lvl.sy || 1) - 1)));
@@ -4364,13 +4320,7 @@ function cardHTML(id){
   </article>`;
 }
 
-function viewGroup(view, title, sub){
-  const ids = Object.keys(ITEMS).filter(id => ITEMS[id].view === view);
-  return `
-    <h1 class="page-title">${title}</h1>
-    <p class="page-sub">${sub}</p>
-    <div class="grid">${ids.map(cardHTML).join('')}</div>`;
-}
+
 // Con una luna seleccionada, Recursos e Instalaciones muestran solo los edificios lunares
 function viewMoonBuildings(){
   return `
@@ -4415,9 +4365,7 @@ function buildStatPanels(){
       ${storageRows()}
     </section>`;
 }
-function buildSide(){
-  return buildQueuePanel() + buildStatPanels();
-}
+
 function buildPage(kind, title, sub, ids){
   return `
     <h1 class="page-title">${title}</h1>
@@ -4644,12 +4592,7 @@ function viewOverview(){
     </div>`;
 }
 
-function viewSoon(name){
-  return `
-    <h1 class="page-title">${name}</h1>
-    <p class="page-sub">Pestaña reservada para la Fase 2.</p>
-    <section class="panel"><div class="empty">Esta sección se activará en la Fase 2. Ya está lista en el menú.</div></section>`;
-}
+
 
 /* ----- Investigación ----- */
 function techCard(id){
@@ -5033,7 +4976,7 @@ function viewGalaxy(){
   const g = state.galaxy.g, s = state.galaxy.s;
   return `
     <h1 class="page-title">Galaxia</h1>
-    <p class="page-sub">Explora sistemas, espía o ataca planetas rivales. Los escombros aparecen en su posición.</p>
+    <p class="page-sub">Explora sistemas y envía flotas a otras posiciones de la galaxia. Los escombros aparecen en su posición.</p>
     <div class="toolbar">
       <label class="field">Galaxia (1-9)<input class="input" id="g-gal" type="number" min="1" max="9" value="${g}" style="width:120px"></label>
       <label class="field">Sistema solar (1-499)<input class="input" id="g-sys" type="number" min="1" max="499" value="${s}" style="width:150px"></label>
@@ -5678,7 +5621,6 @@ viewEl.addEventListener('click', e => {
 });
 document.addEventListener('click', handleFase2Click);
 viewEl.addEventListener('change', e => {
-  if (e.target.id === 'speed') { state.speed = Number(e.target.value); refresh(); }
   if (e.target.dataset.prod) { state.prod[e.target.dataset.prod] = Number(e.target.value); refresh(); }
   if (e.target.id === 'cfg-file') readCfgFile(e.target.files[0]);
 });

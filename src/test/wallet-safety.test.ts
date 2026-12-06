@@ -66,9 +66,9 @@ describe("billetera: seguridad de gastos y VIP", () => {
     const req = new Request("https://game.test" + path, {
       method,
       headers: { "content-type": "application/json", cookie: `xn_session=${token}` },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
-    const res = await handleApi(req, env);
+    const res: any = await handleApi(req, env);
     const text = await res.text();
     let json: any = null;
     try { json = JSON.parse(text); } catch { /* sin JSON */ }

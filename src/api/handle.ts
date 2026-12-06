@@ -37,7 +37,7 @@ function requestIp(request: Request): string {
 }
 
 // Secciones del panel. El administrador las tiene todas; el ayudante solo las que se le den.
-export const SECTIONS = ["retiros", "trazabilidad", "saldos", "precio", "temporadas", "jugadores", "premios", "movimientos", "mercado", "limites", "multicuentas", "materia", "registro", "pruebas"];
+export const SECTIONS = ["retiros", "trazabilidad", "saldos", "precio", "temporadas", "jugadores", "premios", "movimientos", "mercado", "limites", "multicuentas", "materia", "registro"];
 
 function json(data: unknown, status = 200, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(data), {
@@ -396,7 +396,7 @@ const permissionSet: Route = async (request, db, env) => {
 
 // Partida de la cuenta. Control de versión: si otra pestaña guardó antes, responde 409 con la copia actual.
 const MAX_SAVE_CHARS = 1_500_000;
-const SAVE_TOP_KEYS = ["v","expFlights","resQueue","token","planets","active","moves","inbox","market","galaxy","debris","speed","testMode","navCollapsed","vipUntil","dark","dmShips","animOff","accountLevel","seasonMax","seasonStart","levelPts","levelSince","simSec","spent","daily","expLog","alliance","alliances","ranking","profile","wallet","txs","officers","empireClass","vacation","prod","stats","referrals"];
+const SAVE_TOP_KEYS = ["v","expFlights","resQueue","token","planets","active","moves","inbox","market","galaxy","debris","speed","navCollapsed","vipUntil","dark","dmShips","animOff","accountLevel","seasonMax","seasonStart","levelPts","levelSince","simSec","spent","daily","expLog","alliance","alliances","ranking","profile","wallet","txs","officers","empireClass","vacation","prod","stats","referrals"];
 const SAVE_LEVEL_KEYS = ["mm","mc","ds","sol","sm","sc","tk","rf","sy","lab","fus","nan","ter","silo","lb","ph","jg","en","cm","bl","es","cp","ap","lz","io","pl","im","hd","hy","gv"];
 const SAVE_UNIT_KEYS = ["nc","ng","cz","ch","cr","bt","ac","bm","de","dr","rc","sp","co","sat","lm","ll","lg","gc","ci","cpl","cs","cg","mi"];
 const SAVE_BUILD_KEYS = ["mm","mc","ds","sol","sm","sc","tk","rf","sy","lab","fus","nan","ter","silo","lb","ph","jg"];
@@ -490,6 +490,16 @@ function stripAuthoritativeSaveFields(data: any): any {
   // Las ofertas de rivales eran simuladas: no se guardan ni se aceptan.
   if (data.market && typeof data.market === "object") data.market = { own: Array.isArray(data.market.own) ? data.market.own : [], rivals: [], lastUnit: data.market.lastUnit || {} };
   for (const p of data.planets || []) if (p.res) delete p.res.token;
+  // Rivales, alianzas ajenas y mensajes de otros eran simulados: no se guardan ni se devuelven.
+  data.ranking = { rivals: [] };
+  if (Array.isArray(data.alliances)) {
+    data.alliances = data.alliances
+      .filter((a: any) => a && Array.isArray(a.members) && a.members.includes("Tú"))
+      .map((a: any) => ({ ...a, members: ["Tú"] }));
+  }
+  if (data.alliance && typeof data.alliance === "object" && Array.isArray(data.alliance.msgs)) {
+    data.alliance.msgs = data.alliance.msgs.filter((m: any) => m && m.author === "Tú");
+  }
   return data;
 }
 function validateSaveStructure(data: any): string {
@@ -534,7 +544,7 @@ function validateSaveStructure(data: any): string {
     debris:["object"], dmShips:["object"], daily:["object"], expLog:["array"], alliances:["array"],
     wallet:["object"], txs:["array"], officers:["object"], prod:["object"], stats:["object"], referrals:["array"],
     alliance:["object","null"], ranking:["object","null"], profile:["object","null"], empireClass:["string","null"],
-    testMode:["boolean"], navCollapsed:["boolean"], animOff:["boolean"], vacation:["boolean"],
+    navCollapsed:["boolean"], animOff:["boolean"], vacation:["boolean"],
   };
   for (const [k, types] of Object.entries(expectedTypes)) {
     if (data[k] === undefined) continue;

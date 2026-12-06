@@ -1,5 +1,7 @@
 # Reglas del Swap · XnovaEvolution
 
+> **Estado (revisión del 4/12/2026):** el modo demo, el modo prueba, los rivales simulados, las alianzas y los mensajes simulados, y el swap de `public/swap.html` se retiraron del juego. Lo que este documento describe como demo, modo prueba o swap pertenece al prototipo anterior. El swap se configurará dentro de la billetera como paso siguiente; las decisiones pendientes siguen en su sección correspondiente.
+
 Este documento describe cómo funciona el swap de TOKEN por USDT y BNB en `public/swap.html`.
 
 **Cambio de diseño:** el staking interno del juego fue eliminado (ver `docs/economia-niveles-puntos.md`, sección 8). Las reglas de pools, bloqueos, penalización por retiro anticipado e interés que existían en versiones anteriores de este documento ya no aplican. El código demo del staking fue quitado de `public/swap.html` en la fase 0 (commit `d64ae00`).

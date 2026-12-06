@@ -1,5 +1,7 @@
 # Fases y equilibrio de jugabilidad · XnovaEvolution
 
+> **Estado (revisión del 4/12/2026):** el modo demo, el modo prueba, los rivales simulados, las alianzas y los mensajes simulados, y el swap de `public/swap.html` se retiraron del juego. Lo que este documento describe como demo, modo prueba o swap pertenece al prototipo anterior. El swap se configurará dentro de la billetera como paso siguiente; las decisiones pendientes siguen en su sección correspondiente.
+
 Este documento define las fases del juego, los tiempos reales de producción y la lista de configuraciones de prueba que deben quitarse antes de lanzar. Los valores marcados como **Pendiente** no deben implementarse hasta confirmarse.
 
 ---

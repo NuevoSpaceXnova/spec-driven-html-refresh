@@ -1,5 +1,7 @@
 # Flujo del token: mercado, comisiones, pools y retiros · XnovaEvolution
 
+> **Estado (revisión del 4/12/2026):** el modo demo, el modo prueba, los rivales simulados, las alianzas y los mensajes simulados, y el swap de `public/swap.html` se retiraron del juego. Lo que este documento describe como demo, modo prueba o swap pertenece al prototipo anterior. El swap se configurará dentro de la billetera como paso siguiente; las decisiones pendientes siguen en su sección correspondiente.
+
 Este documento describe cómo entra, circula y sale el TOKEN en el juego. Complementa a `docs/economia-niveles-puntos.md` (comisiones, control de precio y reglas de niveles) y a `docs/progresion-lenta-y-vip.md` (beneficios VIP).
 
 Las secciones marcadas como **Pendiente** no deben implementarse hasta confirmarse. Las secciones marcadas como **Propuesta** esperan aprobación.
