@@ -15,4 +15,7 @@ export default defineConfig({
     // nitro/vite builds from this
     server: { entry: "server" },
   },
+  // Plugin de Nitro que recibe el cron ("cloudflare:scheduled") y ejecuta el motor temporal.
+  // La opción plugins se reenvía a Nitro aunque el tipo de Lovable no la declare.
+  nitro: { plugins: ["./plugins/scheduled-cron.ts"] } as { preset?: string },
 });
