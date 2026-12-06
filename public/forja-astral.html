@@ -1341,7 +1341,6 @@ function loadGame(override){
       });
       linkTokenAll();
       bindActive();
-      saveGame();
     }
     if (d.moves) state.moves = d.moves;
     if (d.inbox) state.inbox = d.inbox;
@@ -1381,6 +1380,7 @@ function loadGame(override){
     state.last = performance.now();
     state.dirtyMarket = true;
     ensureMarket();
+    saveGame();
     return true;
   } catch (err) { return false; }
 }
