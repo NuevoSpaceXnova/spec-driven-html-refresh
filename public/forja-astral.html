@@ -426,6 +426,7 @@ body.anim-none *,body.anim-none *::before,body.anim-none *::after{animation:none
 .sm-build .qty{width:110px}
 .sm-msg{margin:0;font-size:12px;color:var(--text-secondary);min-height:16px}
 .card[data-info]{cursor:pointer}
+.card[data-levels]{cursor:pointer}
 .card[data-info]:hover{border-color:var(--border-subtle);box-shadow:0 0 10px 0 rgba(40,255,128,.85)}
 .shipq-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--border-subtle)}
 .shipq-row:last-child{border-bottom:0}
@@ -887,20 +888,20 @@ const icon = n => `<svg width="18" height="18" viewBox="0 0 18 18" fill="none" s
 /* ============ FÓRMULAS (MOTOR XNOVA) ============ */
 const pw = n => n * Math.pow(1.1, n);                       // nivel * 1.1^nivel
 const F = {
-  hourlyMetal:   L => 3 * (30 + (30 * pw(L))),              // ×3 producción (30 + (30 * nivel * 1.1^nivel))
-  hourlyCrystal: L => 3 * (15 + (20 * pw(L))),              // ×3 producción (15 + (20 * nivel * 1.1^nivel))
-  hourlyDeut:    L => 3 * ((10 * pw(L)) * 1.2),            // ×3 producción ((10 * nivel * 1.1^nivel) * 1.2)
-  solar:         L => 3 * 20 * pw(L),                       // ×3 energía planta solar
+  hourlyMetal:   L => 30 * pw(L),                     // producción mina de metal (30 * nivel * 1.1^nivel)
+  hourlyCrystal: L => 20 * pw(L),                     // producción mina de cristal (20 * nivel * 1.1^nivel)
+  hourlyDeut:    L => 10 * pw(L),                     // producción sintetizador (10 * nivel * 1.1^nivel)
+  solar:         L => 20 * pw(L),                     // energía planta solar (20 * nivel * 1.1^nivel)
   consMetal:     L => 10 * pw(L),                           // consumo mina metal
   consCrystal:   L => 10 * pw(L),                           // consumo mina cristal
-  consDeut:      L => 20 * pw(L),                            // consumo sintetizador
+  consDeut:      L => 10 * pw(L),                     // consumo sintetizador
   fusE:          L => 3 * 30 * L * Math.pow(1.05, L),       // ×3 energía del Reactor de Fusión
   fusD:          L => 10 * pw(L)                            // deuterio/h del Reactor de Fusión
 };
 // Capacidad de almacenes/tanques (fórmula dada)
 const capOf = L => 100000 + 50000 * Math.floor(Math.pow(1.6, L));
 // Costos: fl(base, factor)(N) = Math.floor(base * factor^(N-1))
-const fl = (base, mult) => N => Math.floor(base * Math.pow(mult, N - 1));
+const fl = (base, mult) => N => Number.isInteger(base) ? Math.floor(base * Math.pow(mult, N - 1)) : Math.floor(base * 10 * Math.pow(mult, N - 1)) / 10;
 
 /* ============ DEFINICIÓN DE EDIFICIOS, INVESTIGACIÓN, NAVES Y DEFENSAS ============ */
 // Minas, planta solar, almacenes e investigaciones base usan las fórmulas de las fases anteriores.
@@ -908,16 +909,16 @@ const fl = (base, mult) => N => Math.floor(base * Math.pow(mult, N - 1));
 const RES = ['metal','crystal','deut'];
 
 const ITEMS = {
-  mm:  {view:'resources', name:'Mina de Metal', icon:'cube', cost:{metal:fl(60,1.5), crystal:fl(15,1.5)}, reqs:{},
+  mm:  {view:'resources', name:'Mina de Metal', icon:'cube', cost:{metal:fl(6,1.5), crystal:fl(1.5,1.5)}, reqs:{},
         desc:'Extrae mineral metálico de la corteza. Su producción depende de la energía disponible.',
         stats:[['Producción/h','hourly:metal'],['Consumo energético','consE:mm']]},
-  mc:  {view:'resources', name:'Mina de Cristal', icon:'diamond', cost:{metal:fl(48,1.6), crystal:fl(24,1.6)}, reqs:{},
+  mc:  {view:'resources', name:'Mina de Cristal', icon:'diamond', cost:{metal:fl(4.8,1.6), crystal:fl(2.4,1.6)}, reqs:{},
         desc:'Obtiene cristal de alta pureza a partir de formaciones rocosas.',
         stats:[['Producción/h','hourly:crystal'],['Consumo energético','consE:mc']]},
-  ds:  {view:'resources', name:'Sintetizador de Deuterio', icon:'droplet', cost:{metal:fl(225,1.5), crystal:fl(75,1.5)}, reqs:{},
+  ds:  {view:'resources', name:'Sintetizador de Deuterio', icon:'droplet', cost:{metal:fl(22.5,1.5), crystal:fl(7.5,1.5)}, reqs:{},
         desc:'Sintetiza deuterio a partir del agua pesada del planeta. Consume bastante energía.',
         stats:[['Producción/h','hourly:deut'],['Consumo energético','consE:ds']]},
-  sol: {view:'resources', name:'Planta Solar', icon:'sun', cost:{metal:fl(75,1.5), crystal:fl(30,1.5)}, reqs:{},
+  sol: {view:'resources', name:'Planta Solar', icon:'sun', cost:{metal:fl(7.5,1.5), crystal:fl(3,1.5)}, reqs:{},
         desc:'Convierte la radiación estelar en energía eléctrica para todas las instalaciones. Cada nivel aumenta la energía producida y no consume recursos. Si la energía no alcanza, las minas y el sintetizador producen menos; por eso conviene subirla antes que las minas.',
         stats:[['Energía producida','solarE']]},
   sm:  {view:'resources', name:'Almacén de Metal', icon:'box', cost:{metal:fl(1000,1.6), crystal:fl(250,1.6)}, reqs:{}, bar:true,
@@ -1521,7 +1522,7 @@ function handleFase2Click(e){
 function costOf(id, N){
   const out = {metal:0, crystal:0, deut:0};
   const c = ITEMS[id] ? ITEMS[id].cost : null;
-  if (c) for (const k in c) out[k] = c[k](N) * 10;   // ×10: edificios, almacenes, instalaciones e investigaciones
+  if (c) for (const k in c) out[k] = Math.round(c[k](N) * 10);   // ×10: edificios, almacenes, instalaciones e investigaciones
   return out;
 }
 
@@ -1585,6 +1586,32 @@ function closeModal(){
 }
 
 
+
+/* ============ NIVELES DE LA MINA DE METAL (solo lectura) ============ */
+function levelsTable(levels, id){
+  const rows = levels.map(l => {
+    const out = id === 'sol' ? '+' + fmt(l.energy) + ' energía' : fmt(l.production) + '/h · −' + fmt(l.energy) + ' energía';
+    return `<tr><td class="r mono">${l.level}</td><td class="r mono">${out}</td><td class="r mono">${fmt(l.metal)}</td><td class="r mono">${fmt(l.crystal)}</td><td class="r mono">${fmt(l.deut)}</td><td class="r mono">${durHMS(l.seconds)}</td></tr>`;
+  }).join('');
+  return `<div class="sm-table"><table class="table"><thead><tr><th class="r">Nivel</th><th class="r">Producción / Energía</th><th class="r">Coste Metal</th><th class="r">Coste Cristal</th><th class="r">Coste Deut</th><th class="r">Tiempo</th></tr></thead><tbody>${rows}</tbody></table></div><p class="muted" style="font-size:12px">Solo lectura. Para mejorar, usa Mejorar en la tarjeta. La producción no incluye bonificaciones de alianza, clase, geólogo ni VIP.</p>`;
+}
+async function openLevelsModal(id){
+  openModal('Niveles del edificio', '<div id="levels-body" class="muted">Cargando niveles…</div>', null, true);
+  const body = document.getElementById('levels-body');
+  try {
+    const res = await fetch('/api/buildings/levels?id=' + encodeURIComponent(id), { credentials: 'same-origin' });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'No se pudieron cargar los niveles');
+    if (body) body.innerHTML = levelsTable(data.levels, id);
+  } catch (err) {
+    if (body) body.textContent = err.message || 'No se pudieron cargar los niveles';
+  }
+}
+document.addEventListener('click', e => {
+  const card = e.target.closest('[data-levels]');
+  if (!card || e.target.closest('button,input,select,label,a')) return;
+  openLevelsModal(card.dataset.levels);
+});
 
 /* ============ MERCADO P2P ============ */
 
@@ -2230,7 +2257,7 @@ function refreshAlert(){
   if (!m){ bar.hidden = true; return; }
   const s = Math.max(0, Math.ceil((m.endAt - Date.now()) / 1000));
   bar.hidden = false;
-  bar.textContent = '¡ALERTA: Flota hostil aproximándose al Planeta Principal en ' + mmss(s) + 's!';
+  bar.textContent = '¡ALERTA: Flota hostil aproximándose al Planeta Principal en ' + mmss(s) + '!';
 }
 /* Datos del enemigo para el simulador; las naves solo se revelan con Espionaje nivel 1 */
 
@@ -2902,9 +2929,9 @@ function ratesForPlanet(P){
   const energyCons = F.consMetal(L.mm || 0) * prodFactor('mm') + F.consCrystal(L.mc || 0) * prodFactor('mc') + F.consDeut(L.ds || 0) * prodFactor('ds');
   const eff = energyCons > energyProd ? energyProd / energyCons : 1;
   return {
-    metal:F.hourlyMetal(L.mm || 0) * eff * (1 + allianceBonus()) * prodFactor('mm') * vipMul(),
-    crystal:F.hourlyCrystal(L.mc || 0) * eff * (1 + allianceBonus()) * prodFactor('mc') * vipMul(),
-    deut:F.hourlyDeut(L.ds || 0) * (1 + 0.05 * (L.cm || 0)) * eff * (1 + allianceBonus()) * prodFactor('ds') * vipMul(),
+    metal:F.hourlyMetal(L.mm || 0) * eff * prodFactor('mm'),
+    crystal:F.hourlyCrystal(L.mc || 0) * eff * prodFactor('mc'),
+    deut:F.hourlyDeut(L.ds || 0) * (1 + 0.05 * (L.cm || 0)) * eff * prodFactor('ds'),
     fusCons:F.fusD(L.fus || 0)
   };
 }
@@ -2924,9 +2951,21 @@ function canAfford(id){
 
 /* Tiempo de construcción en segundos simulados: (metal+cristal)/(2500·(1+robots)) horas,
    reducido por Fábrica de Nanobots (÷2 por nivel) y por Gravitón (-2 % por nivel). */
+// Minas y planta solar (Fase 1): tiempo de nivel 1 y curva de tramos. Igual que balance.ts.
+const MINE_L1 = { mm: 108, mc: 103, ds: 432, sol: 151 };
+function mineBaseSeconds(id, N){
+  const t20 = 108 * Math.pow(1.25, 19);
+  let shape;
+  if (N <= 20) shape = 108 * Math.pow(1.25, N - 1);
+  else if (N <= 30) shape = t20 * Math.pow(62400 / t20, (N - 20) / 10);
+  else shape = 62400 * Math.pow(2163600 / 62400, (N - 30) / 20);
+  return Math.round(MINE_L1[id] * shape / 108);
+}
 function buildSeconds(id, N){
   const c = costOf(id, N);
-  const base = (c.metal + c.crystal) / (2500 * (1 + (state.lvl.rf || 0))) * 3600;
+  const base = MINE_L1[id]
+    ? mineBaseSeconds(id, N) / (1 + (state.lvl.rf || 0))
+    : (c.metal + c.crystal) / (2500 * (1 + (state.lvl.rf || 0))) * 3600;
   const nan = Math.pow(0.5, state.lvl.nan || 0);
   const gv = 1 - 0.02 * (state.lvl.gv || 0);
   return Math.max(5, Math.ceil(base * nan * gv / vipMul()));
@@ -3813,12 +3852,12 @@ function shipBuildSeconds(id, n){
 }
 function durHMS(sec){
   sec = Math.max(0, Math.floor(Number(sec) || 0));
-  const days = Math.floor(sec / 86400);
-  const hours = Math.floor(sec % 86400 / 3600);
-  const minutes = Math.floor(sec % 3600 / 60);
-  const seconds = sec % 60;
-  const clock = [hours, minutes, seconds].map(v => String(v).padStart(2, '0')).join(':');
-  return days ? days + ' día' + (days === 1 ? ' ' : 's ') + clock : clock;
+  const y = Math.floor(sec / 31536000), d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
+  if (y) return y + 'a ' + Math.floor(sec % 31536000 / 86400) + 'd';
+  if (d) return d + 'd ' + h + 'h ' + m + 'm';
+  if (h) return h + 'h ' + m + 'm';
+  if (m) return m + 'm ' + s + 's';
+  return s + 's';
 }
 async function buildShips(id, qtyOverride){
   const inp = document.querySelector('[data-qty="' + id + '"]');
@@ -4302,7 +4341,7 @@ function cardHTML(id){
   const rowsHTML = RES.filter(r => it.cost[r]).map(r =>
     `<div class="cost-row" data-costrow="${id}|${r}"><span>${RES_NAME[r]}</span><span data-bind="cost:${id}:${r}"></span></div>`).join('');
   return `
-  <article class="card">
+  <article class="card"${MINE_L1[id] ? ' data-levels="' + id + '"' : ''}>
     <div class="card-head">
       <div class="icon-box">${RES_ICON_BY_ITEM[id] ? `<img class="card-res-icon" src="${RES_ICON_BY_ITEM[id]}" alt="" aria-hidden="true">` : icon(it.icon)}</div>
       <div class="card-title">${name}</div>
@@ -4403,9 +4442,9 @@ function viewFacilities(){
 // Producción por edificio con el porcentaje elegido
 function prodRow(k){
   const L = state.lvl, e = energy(), sp = state.speed, bon = 1 + allianceBonus(), f = prodFactor(k);
-  if (k === 'mm')  return {e: -F.consMetal(L.mm) * f, h: F.hourlyMetal(L.mm) * e.eff * bon * f * sp};
-  if (k === 'mc')  return {e: -F.consCrystal(L.mc) * f, h: F.hourlyCrystal(L.mc) * e.eff * bon * f * sp};
-  if (k === 'ds')  return {e: -F.consDeut(L.ds) * f, h: F.hourlyDeut(L.ds) * (1 + 0.05 * L.cm) * e.eff * bon * f * sp};
+  if (k === 'mm')  return {e: -F.consMetal(L.mm) * f, h: F.hourlyMetal(L.mm) * e.eff * f * sp};
+  if (k === 'mc')  return {e: -F.consCrystal(L.mc) * f, h: F.hourlyCrystal(L.mc) * e.eff * f * sp};
+  if (k === 'ds')  return {e: -F.consDeut(L.ds) * f, h: F.hourlyDeut(L.ds) * (1 + 0.05 * L.cm) * e.eff * f * sp};
   if (k === 'sol') return {e: F.solar(L.sol) * (1 + 0.05 * L.en) * (1 + (officerOn('eng') ? 0.20 : 0)) * f, h: 0};
   return {e: F.fusE(L.fus || 0) * f, h: -F.fusD(L.fus || 0) * sp};
 }

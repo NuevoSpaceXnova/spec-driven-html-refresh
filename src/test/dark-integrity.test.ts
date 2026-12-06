@@ -26,17 +26,17 @@ const UNIT_KEYS = ["nc","ng","cz","ch","cr","bt","ac","bm","de","dr","rc","sp","
 // Los valores esperados vienen de la fórmula del cliente, no de la función del servidor, para que la prueba
 // detecte si los dos divergen (antes el servidor no aplicaba el ×10 y rechazaba cualquier mejora con 409).
 describe("coste y tiempo de edificios igual que el cliente", () => {
-  it("mina de metal nivel 1: 600 metal, 150 cristal, 1080 s", () => {
-    expect(saveBuildingCost("mm", 1)).toEqual({ metal: 600, crystal: 150, deut: 0 });
-    expect(saveLevelBuildSeconds("mm", 1, {}, false)).toBe(1080);
+  it("mina de metal nivel 1: 60 metal, 15 cristal, 108 s", () => {
+    expect(saveBuildingCost("mm", 1)).toEqual({ metal: 60, crystal: 15, deut: 0 });
+    expect(saveLevelBuildSeconds("mm", 1, {}, false)).toBe(108);
   });
-  it("mina de metal nivel 6: 4550 metal, 1130 cristal, 8180 s", () => {
-    expect(saveBuildingCost("mm", 6)).toEqual({ metal: 4550, crystal: 1130, deut: 0 });
-    expect(saveLevelBuildSeconds("mm", 6, {}, false)).toBe(8180);
+  it("mina de metal nivel 6: 450 metal, 113 cristal, 330 s", () => {
+    expect(saveBuildingCost("mm", 6)).toEqual({ metal: 450, crystal: 113, deut: 0 });
+    expect(saveLevelBuildSeconds("mm", 6, {}, false)).toBe(330);
   });
-  it("mina de cristal nivel 3: 1220 metal, 610 cristal, 2636 s", () => {
-    expect(saveBuildingCost("mc", 3)).toEqual({ metal: 1220, crystal: 610, deut: 0 });
-    expect(saveLevelBuildSeconds("mc", 3, {}, false)).toBe(2636);
+  it("mina de cristal nivel 3: 122 metal, 61 cristal, 161 s", () => {
+    expect(saveBuildingCost("mc", 3)).toEqual({ metal: 122, crystal: 61, deut: 0 });
+    expect(saveLevelBuildSeconds("mc", 3, {}, false)).toBe(161);
   });
   it("laboratorio nivel 4 con Robótica 2: 8190 metal, 16380 cristal, 11794 s", () => {
     expect(saveBuildingCost("lab", 4)).toEqual({ metal: 8190, crystal: 16380, deut: 0 });

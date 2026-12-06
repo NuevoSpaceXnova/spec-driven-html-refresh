@@ -149,7 +149,8 @@ Si puedes avanzar con una suposición razonable, avanza y dilo en el resumen. No
 
 ## Reglas del juego ya decididas (no cambiar sin aprobación)
 
-- Costos: edificios, almacenes, instalaciones e investigación ×10; naves y defensas ×5. El tiempo de construcción sigue el costo.
+- Costos: edificios, almacenes, instalaciones e investigación ×10; naves y defensas ×5. El tiempo de construcción sigue el costo, salvo la Mina de Metal, la Mina de Cristal, el Sintetizador de Deuterio y la Planta Solar, que usan una curva por tramos (`mineBuildSecondsBase` en `balance.ts`).
+- Minas y planta solar (Fase 1): producción `30`, `20` y `10` × nivel × 1,1^nivel por hora (metal, cristal y deuterio); energía de mina `10` × nivel × 1,1^nivel y de planta solar `20` × nivel × 1,1^nivel. No aplican ×3 ni bonificaciones de alianza, clase, geólogo ni VIP.
 - Cola de construcción: 1 orden gratis, hasta 4 con VIP.
 - VIP: 98.684 TOKEN por 30 días, +50 % producción, construcción, naves y cola.
 - Comisión al publicar oferta: 15 % gratis, 5 % VIP, en TOKEN.
@@ -236,7 +237,7 @@ Todo proceso que tenga duración debe continuar aunque el jugador cierre el nave
 - Los cambios temporales deben ser idempotentes, protegidos contra concurrencia y contra reenvíos. **Nunca aceptar duraciones, resultados, combustible o costes calculados únicamente por el cliente.**
 - Los segundos de construcción, investigación, fabricación y vuelo son **segundos reales**. No aplicar multiplicadores de x3 ni mezclar `simSec`, Unix seconds y milisegundos.
 - El reloj de D1 para cada cola es autoritativo; los campos `start`/`end` que viajan en el JSON solo sirven para presentar contadores y deben normalizarse desde el ledger de servidor.
-- Los contadores deben mostrar `HH:MM:SS` y, para duraciones superiores a 24 horas, días más `HH:MM:SS`. Ejemplos: `66 minutos → 01:06:00`; `25 horas → 1 día 01:00:00`.
+- Las duraciones se muestran en años, días, horas, minutos y segundos, sin dos puntos. Ejemplos: `1m 48s`, `2h 15m`, `2d 18h 30m`, `25a 89d`.
 - Toda operación de acelerar debe tener endpoint de servidor. El servidor valida usuario, orden activa, saldo y tipo de misión; descuenta exactamente 1 materia oscura una sola vez; guarda el resultado en D1 y devuelve el estado actualizado. Ante conflicto o fallo, debe reembolsar sin duplicar recompensas.
 - La interfaz **no puede adjudicar** niveles, naves, defensas, botín, resultados de combate, recompensas de expedición ni saldos. No confiar en fechas, duración o resultados enviados por el navegador.
 

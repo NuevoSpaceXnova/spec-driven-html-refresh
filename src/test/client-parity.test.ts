@@ -15,7 +15,7 @@ const RES = ["metal", "crystal", "deut"] as const;
 const items = new Map<string, { view: string; fl: Record<string, [number, number]> }>();
 for (const [, name = "", view = "", body = ""] of html.matchAll(/^\s*(\w+):\s*\{view:'(\w+)'[^\n]*?cost:\{([^}]*)\}/gm)) {
   const fl: Record<string, [number, number]> = {};
-  for (const [, res = "", base = "0", mult = "1"] of body.matchAll(/(metal|crystal|deut):fl\((\d+),([\d.]+)\)/g)) fl[res] = [Number(base), Number(mult)];
+  for (const [, res = "", base = "0", mult = "1"] of body.matchAll(/(metal|crystal|deut):fl\((\d+(?:\.\d+)?),([\d.]+)\)/g)) fl[res] = [Number(base), Number(mult)];
   items.set(name, { view, fl });
 }
 const buildingIds = [...items].filter(([, v]) => ["resources", "facilities", "moon"].includes(v.view)).map(([k]) => k);
@@ -23,7 +23,11 @@ const researchIds = [...items].filter(([, v]) => v.view === "research").map(([k]
 const clientCost = (id: string, n: number): Costs => {
   const fl = items.get(id)!.fl;
   const out: Costs = { metal: 0, crystal: 0, deut: 0 };
-  for (const r of RES) if (fl[r]) out[r] = Math.floor(fl[r][0] * Math.pow(fl[r][1], n - 1)) * 10;
+  // Igual que fl() del cliente: base entera → se redondea antes de ×10; base fraccionaria → se redondea después de ×10.
+  for (const r of RES) if (fl[r]) {
+    const [b, m] = fl[r];
+    out[r] = Number.isInteger(b) ? Math.floor(b * Math.pow(m, n - 1)) * 10 : Math.floor(b * 10 * Math.pow(m, n - 1));
+  }
   return out;
 };
 
@@ -72,9 +76,15 @@ describe("paridad cliente/servidor: costes", () => {
 
 describe("paridad cliente/servidor: tiempos", () => {
   // Misma fórmula que buildSeconds() del cliente.
+  // Minas y planta solar: se evalúa la función real del cliente (mineBaseSeconds) para no duplicar la curva.
+  const mineSrc = html.match(/const MINE_L1 = \{[^}]*\};\s*function mineBaseSeconds\(id, N\)\{[\s\S]*?\n\}/)?.[0] ?? "";
+  const clientMine = mineSrc ? new Function(mineSrc + "; return { MINE_L1, mineBaseSeconds };")() as { MINE_L1: Record<string, number>; mineBaseSeconds: (id: string, n: number) => number } : null;
   const clientBuildSec = (id: string, n: number, lvl: any, vip: boolean) => {
     const c = clientCost(id, n);
-    const base = (c.metal + c.crystal) / (2500 * (1 + (lvl.rf || 0))) * 3600;
+    const isMine = !!clientMine?.MINE_L1[id];
+    const base = isMine
+      ? clientMine!.mineBaseSeconds(id, n) / (1 + (lvl.rf || 0))
+      : (c.metal + c.crystal) / (2500 * (1 + (lvl.rf || 0))) * 3600;
     return Math.max(5, Math.ceil(base * Math.pow(0.5, lvl.nan || 0) * (1 - 0.02 * (lvl.gv || 0)) / (vip ? 1.5 : 1)));
   };
   it("edificios: tiempo de nivel igual que el cliente (investigación, nanobots, gravitón, VIP)", () => {

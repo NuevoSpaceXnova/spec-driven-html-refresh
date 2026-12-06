@@ -1,4 +1,4 @@
-import { BUILDING_COSTS, RESEARCH_COSTS, SHIP_COSTS, levelCost } from "../shared/balance";
+import { BUILDING_COSTS, RESEARCH_COSTS, SHIP_COSTS, levelCost, mineBuildSecondsBase, MINE_BUILD_L1_SECONDS } from "../shared/balance";
 // Rutas /api de cuentas y sesiones (fase 5, parte 1). Usa la base D1 con el nombre "DB".
 
 const ITER = 100000; // máximo permitido por Cloudflare para PBKDF2
@@ -332,6 +332,30 @@ const me: Route = async (request, db) => {
   return json({ user: user ? { email: user.email, role: user.role } : null });
 };
 
+// Tabla de niveles de la Mina de Metal (solo lectura). Los valores salen del servidor.
+const buildingLevels: Route = async (request, db) => {
+  const user = await currentUser(request, db);
+  if (!user) return json({ error: "Inicia sesión para ver los niveles" }, 401);
+  const id = new URL(request.url).searchParams.get("id") || "";
+  if (!MINE_BUILD_L1_SECONDS[id]) return json({ error: "Edificio no disponible" }, 404);
+  const perMine: Record<string, number> = { mm: 30, mc: 20, ds: 10, sol: 0 };
+  const perEnergy: Record<string, number> = { mm: 10, mc: 10, ds: 10, sol: 20 };
+  const pw = (n: number) => n * Math.pow(1.1, n);
+  const levels = [];
+  for (let n = 1; n <= 50; n++) {
+    const cost = saveBuildingCost(id, n);
+    levels.push({
+      level: n,
+      production: Math.round((perMine[id] || 0) * pw(n)),   // sin ×3 ni bonificaciones de alianza, clase, geólogo ni VIP
+      energy: Math.round((perEnergy[id] ?? 0) * pw(n)),
+      metal: cost.metal,
+      crystal: cost.crystal,
+      seconds: mineBuildSecondsBase(id, n),
+    });
+  }
+  return json({ id, levels });
+};
+
 // Solo el administrador asigna el rol de ayudante (o lo quita). Al quitarlo, se borran sus permisos.
 const setRole: Route = async (request, db, env) => {
   const gate = await adminGate(request, db, env);
@@ -452,14 +476,19 @@ export function saveBuildingCost(id: string, level: number): {metal:number; crys
   if (!c) return {metal:0, crystal:0, deut:0};
   // Igual que el cliente (costOf): cada coste se redondea por nivel y después se multiplica por 10 (edificios ×10).
   const f = Math.pow(c[3], level - 1);
-  return {metal:Math.floor(c[0]*f)*10, crystal:Math.floor(c[1]*f)*10, deut:Math.floor(c[2]*f)*10};
+  // Bases enteras: se redondea la base y luego se multiplica por 10. Bases fraccionarias (minas y planta solar): se redondea después de ×10.
+  const cost = (base: number) => Number.isInteger(base) ? Math.floor(base * f) * 10 : Math.floor(base * 10 * f);
+  return {metal:cost(c[0]), crystal:cost(c[1]), deut:cost(c[2])};
 }
 export function saveLevelBuildSeconds(id: string, targetLevel: number, levels: any, vip = false): number {
   const c = BUILDING_COSTS[id];
   if (!c) return 0;
   const metal = levelCost(c[0], c[3], targetLevel);
   const crystal = levelCost(c[1], c[3], targetLevel);
-  const base = (metal + crystal) / (2500 * (1 + (levels.rf || 0))) * 3600;
+  // Mina de Metal: tiempo por tramos (balance.ts); el resto sigue el coste.
+  const base = MINE_BUILD_L1_SECONDS[id]
+    ? mineBuildSecondsBase(id, targetLevel) / (1 + (levels.rf || 0))
+    : (metal + crystal) / (2500 * (1 + (levels.rf || 0))) * 3600;
   return Math.max(5, Math.ceil(base * Math.pow(0.5, levels.nan || 0) * (1 - 0.02 * (levels.gv || 0)) / (vip ? 1.5 : 1)));
 }
 function saveResources(data: any): { metal: number; crystal: number; deuterium: number } {
@@ -474,12 +503,12 @@ function maxSaveProduction(data: any): { metal: number; crystal: number; deuteri
   return (data.planets || []).reduce((sum: any, p: any) => {
     if (p.moon) return sum;
     const l = p.lvl;
-    const bonus = 2.025 * MINE_PRODUCTION_MULTIPLIER; // alianza + clase + geólogo (35 %) y VIP (50 %), ×3 producción de minas
     return {
-      metal: sum.metal + (30 + 30 * pw(l.mm)) * bonus,
-      crystal: sum.crystal + (15 + 20 * pw(l.mc)) * bonus,
+      // Minas de la Fase 1: sin ×3 ni bonificaciones.
+      metal: sum.metal + 30 * pw(l.mm),
+      crystal: sum.crystal + 20 * pw(l.mc),
       // El consumo del reactor de fusión se descuenta del deuterio producido.
-      deuterium: sum.deuterium + (12 * pw(l.ds)) * (1 + 0.05 * l.cm) * bonus - (10 * pw(l.fus)),
+      deuterium: sum.deuterium + 10 * pw(l.ds) * (1 + 0.05 * l.cm) - (10 * pw(l.fus)),
     };
   }, { metal: 0, crystal: 0, deuterium: 0 });
 }
@@ -2577,6 +2606,7 @@ const ROUTES: Record<string, Route> = {
   "POST /api/prizes/toggle": prizeToggle,
   "POST /api/admin/reserves": reservesSet,
   "GET /api/save": saveGet,
+  "GET /api/buildings/levels": buildingLevels,
   "POST /api/save": savePut,
   "POST /api/register": register,
   "POST /api/login": login,
@@ -2598,17 +2628,15 @@ function timedOfficerFraction(data:any,key:string,elapsed:number):number{
 function serverProductionRates(data:any,p:any,elapsed:number,endAtMs:number,vipUntilMs:number):{metal:number;crystal:number;deut:number}{
  if(p.moon||data.vacation||elapsed<=0)return {metal:0,crystal:0,deut:0};
  const l=p.lvl||{},f=p.fleet||{},prod=data.prod||{},pct=(k:string)=>Math.max(0,Math.min(100,Number(prod[k]??100)))/100,pw=(n:number)=>Math.max(0,n)*Math.pow(1.1,Math.max(0,n));
- const eng=timedOfficerFraction(data,"eng",elapsed),geo=timedOfficerFraction(data,"geo",elapsed);
- const solar=60*pw(Number(l.sol)||0)*(1+.05*(Number(l.en)||0))*(1+.2*eng)*pct("sol");
+ const eng=timedOfficerFraction(data,"eng",elapsed);
+ const solar=20*pw(Number(l.sol)||0)*(1+.05*(Number(l.en)||0))*(1+.2*eng)*pct("sol");
  const energy=solar+90*(Number(l.fus)||0)*Math.pow(1.05,Number(l.fus)||0)*pct("fus")+5*(Number(f.sat)||0);
- const consumption=10*pw(Number(l.mm)||0)*pct("mm")+10*pw(Number(l.mc)||0)*pct("mc")+20*pw(Number(l.ds)||0)*pct("ds");
+ const consumption=10*pw(Number(l.mm)||0)*pct("mm")+10*pw(Number(l.mc)||0)*pct("mc")+10*pw(Number(l.ds)||0)*pct("ds");
  const eff=consumption>energy&&consumption>0?energy/consumption:1;
- const alliance=(data.alliance?0.1:0)+(data.empireClass==="collector"?0.1:0)+.15*geo;
- const vipStart=endAtMs-elapsed*1000,vipActive=Math.max(0,Math.min(elapsed,(vipUntilMs-vipStart)/1000))/Math.max(1,elapsed);
- const vip=1+.5*vipActive;
- return {metal:3*(30+30*pw(Number(l.mm)||0))*eff*(1+alliance)*pct("mm")*vip*elapsed/3600,
- crystal:3*(15+20*pw(Number(l.mc)||0))*eff*(1+alliance)*pct("mc")*vip*elapsed/3600,
- deut:(3*(10*pw(Number(l.ds)||0)*1.2)*(1+.05*(Number(l.cm)||0))*eff*(1+alliance)*pct("ds")*vip-10*pw(Number(l.fus)||0))*elapsed/3600};
+ // Minas de la Fase 1: sin ×3 ni bonificaciones de alianza, clase, geólogo ni VIP.
+ return {metal:30*pw(Number(l.mm)||0)*eff*pct("mm")*elapsed/3600,
+ crystal:20*pw(Number(l.mc)||0)*eff*pct("mc")*elapsed/3600,
+ deut:(10*pw(Number(l.ds)||0)*(1+.05*(Number(l.cm)||0))*eff*pct("ds")-10*pw(Number(l.fus)||0))*elapsed/3600};
 }
 // Repara relojes ausentes de partidas antiguas antes de procesar cualquier evento.
 // Los relojes persistidos nunca se reinician; los tiempos de la partida solo sirven
