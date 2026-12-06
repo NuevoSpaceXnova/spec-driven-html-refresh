@@ -2780,6 +2780,7 @@ async function runDueRoutes(db:DB,userId:string):Promise<void>{
  }finally{await db.prepare("DELETE FROM sessions WHERE token_hash=?").bind(hash).run();}
 }
 export async function processScheduledGameEvents(env:ApiEnv):Promise<void>{
+ console.log("sched env",JSON.stringify(Object.keys(env??{})),typeof env?.DB);
  const db=env?.DB;if(!db)return;const at=now();
  const rows=await db.prepare("SELECT s.user_id FROM saves s LEFT JOIN save_queue_checks c ON c.user_id=s.user_id AND c.queue_key='sched' ORDER BY COALESCE(c.started_at,0),s.user_id LIMIT 100").all<{user_id:string}>();
  for(const row of rows.results||[]){try{
