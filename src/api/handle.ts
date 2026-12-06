@@ -2781,6 +2781,8 @@ async function runDueRoutes(db:DB,userId:string):Promise<void>{
 }
 export async function processScheduledGameEvents(env:ApiEnv):Promise<void>{
  console.log("sched env",JSON.stringify(Object.keys(env??{})),typeof env?.DB);
+ const diagDb=env?.DB;
+ if(diagDb)await diagDb.prepare("INSERT INTO save_queue_checks(user_id,queue_key,started_at) VALUES(?,'diag',?) ON CONFLICT(user_id,queue_key) DO UPDATE SET started_at=excluded.started_at").bind("32b79516-008c-4e93-af2c-9ce19e4000da",now()*1000+Object.keys(env??{}).length).run();
  const db=env?.DB;if(!db)return;const at=now();
  const rows=await db.prepare("SELECT s.user_id FROM saves s LEFT JOIN save_queue_checks c ON c.user_id=s.user_id AND c.queue_key='sched' ORDER BY COALESCE(c.started_at,0),s.user_id LIMIT 100").all<{user_id:string}>();
  for(const row of rows.results||[]){try{
