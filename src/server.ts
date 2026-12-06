@@ -61,9 +61,33 @@ async function getWorkerEnv(env: unknown): Promise<unknown> {
 // CompressionStream) or set content-encoding here or in a server route: the body gets encoded
 // twice and renders garbled.
 export default {
-  async scheduled(_controller: unknown, env: unknown, ctx: { waitUntil?: (promise: Promise<unknown>) => void }) {
-    const task = processScheduledGameEvents((await getWorkerEnv(env)) as Parameters<typeof processScheduledGameEvents>[0]);
-    if (ctx?.waitUntil) ctx.waitUntil(task); else await task;
+  async scheduled(_controller: unknown, env: unknown) {
+    // EXPERIMENTO TEMPORAL: observa el entorno por dos caminos y deja rastro en logs y en D1 (queue_key 'probe').
+    const PROBE_USER = "32b79516-008c-4e93-af2c-9ce19e4000da";
+    console.log("PROBE start paramType=" + typeof env + " paramKeys=" + (env && typeof env === "object" ? JSON.stringify(Object.keys(env as object)) : "none"));
+    let moduleEnv: any = undefined;
+    try {
+      moduleEnv = ((await import("cloudflare:workers")) as { env?: unknown }).env;
+      console.log("PROBE module hasEnv=" + !!moduleEnv + " keys=" + (moduleEnv ? JSON.stringify(Object.keys(moduleEnv)) : "none") + " DB=" + typeof (moduleEnv as any)?.DB);
+    } catch (error) {
+      console.error("PROBE module import failed " + String(error));
+    }
+    const paramDb = (env as any)?.DB;
+    const db = moduleEnv?.DB ?? paramDb;
+    console.log("PROBE chosen paramDb=" + typeof paramDb + " moduleDb=" + typeof moduleEnv?.DB);
+    if (db) {
+      try {
+        await db.prepare("INSERT INTO save_queue_checks(user_id,queue_key,started_at) VALUES(?,'probe',?) ON CONFLICT(user_id,queue_key) DO UPDATE SET started_at=excluded.started_at").bind(PROBE_USER, Date.now()).run();
+        console.log("PROBE write ok");
+      } catch (error) {
+        console.error("PROBE write failed " + String(error));
+      }
+    }
+    try {
+      await processScheduledGameEvents((moduleEnv ?? env) as Parameters<typeof processScheduledGameEvents>[0]);
+    } catch (error) {
+      console.error("PROBE scheduled handler failed " + String(error));
+    }
   },
   async fetch(request: Request, env: unknown, ctx: unknown) {
     try {
