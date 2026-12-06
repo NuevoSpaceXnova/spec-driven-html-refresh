@@ -2784,7 +2784,7 @@ export async function processScheduledGameEvents(env:ApiEnv):Promise<void>{
  const rows=await db.prepare("SELECT s.user_id FROM saves s LEFT JOIN save_queue_checks c ON c.user_id=s.user_id AND c.queue_key='sched' ORDER BY COALESCE(c.started_at,0),s.user_id LIMIT 100").all<{user_id:string}>();
  for(const row of rows.results||[]){try{
   const due=await dueTimedWork(db,row.user_id,at);
-  if(due){const done=await processUserTimedState(db,row.user_id,at,false);if(!done)continue;await runDueRoutes(db,row.user_id);}
+  if(due){const done=await processUserTimedState(db,row.user_id,at,false);if(done)await runDueRoutes(db,row.user_id);}
   try{await maybeSpawnMeteorEvent(db,row.user_id);}catch(e){console.error("meteor event failed",row.user_id,e);}
  await db.prepare("INSERT INTO save_queue_checks(user_id,queue_key,started_at) VALUES(?,'sched',?) ON CONFLICT(user_id,queue_key) DO UPDATE SET started_at=excluded.started_at").bind(row.user_id,at).run();
  }catch(e){console.error("scheduled game event failed",row.user_id,e);}}
