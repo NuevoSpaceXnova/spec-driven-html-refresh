@@ -5638,59 +5638,9 @@ ensureSim();
 renderPlanetSelect();
 document.getElementById('planet').addEventListener('change', e => switchPlanet(Number(e.target.value)));
 render();
-/* ============ EVENTO METEORITO: el servidor decide, calcula y guarda; aquí solo se muestra ============ */
-let meteorShownId = null;   // solo evita repetir el aviso del mismo evento en esta pantalla
-async function checkMeteor(){
-  if (!sessionEmail) return;
-  const r = await fetch('/api/meteor/status', {credentials:'same-origin'}).catch(() => null);
-  if (!r || !r.ok) return;
-  const d = await r.json().catch(() => ({}));
-  if (!d.active || d.active.expired) return;
-  if (meteorShownId === d.active.id && document.getElementById('modal')) return;
-  meteorShownId = d.active.id;
-  showMeteor(d.active);
-}
-function showMeteor(ev){
-  const body = `<p class="page-sub">Un meteorito se acerca a tu planeta. Tienes <span class="mono" id="met-left">${Math.max(0, Math.floor(ev.remainingSeconds))}</span> s para decidir.</p>
-    <p class="muted" style="font-size:12px">Recoger puede darte recursos y TOKEN, o costarte una parte de tus recursos. Ocultarte no cambia nada.</p>
-    <div class="form-stack">
-      <button class="btn" data-meteor="collect" data-id="${esc(ev.id)}">Recoger</button>
-      <button class="btn secondary" data-meteor="hide" data-id="${esc(ev.id)}">Ocultarse</button>
-    </div>`;
-  openModal('Evento del meteorito', body);
-  let left = Math.max(0, Math.floor(ev.remainingSeconds));
-  const timer = setInterval(() => {
-    const el = document.getElementById('met-left');
-    if (!el){ clearInterval(timer); return; }
-    left = Math.max(0, left - 1);
-    el.textContent = left;
-  }, 1000);
-}
-async function resolveMeteor(decision, eventId){
-  document.querySelectorAll('[data-meteor]').forEach(b => { b.disabled = true; });
-  const r = await fetch('/api/meteor/resolve', {method:'POST', credentials:'same-origin', headers:{'Content-Type':'application/json'}, body:JSON.stringify({eventId, decision})}).catch(() => null);
-  const d = r ? await r.json().catch(() => ({})) : {};
-  await pullCloud();
-  if (!r || !r.ok){
-    setStatus(d.error || 'No se pudo resolver el meteorito. Inténtalo de nuevo.', true);
-    if (r && r.status === 409 && d.outcome === 'expired') closeModal();
-    else document.querySelectorAll('[data-meteor]').forEach(b => { b.disabled = false; });
-    refresh();
-    return;
-  }
-  const msgs = {collected:'Recogiste recursos y TOKEN del meteorito.', collect_lost:'El meteorito te costó una parte de tus recursos.', safe:'Te ocultaste del meteorito. Sin cambios.'};
-  closeModal();
-  setStatus(msgs[d.outcome] || 'Meteorito resuelto.');
-  refresh();
-}
-document.addEventListener('click', e => {
-  const b = e.target.closest && e.target.closest('[data-meteor]');
-  if (b) resolveMeteor(b.dataset.meteor, b.dataset.id);
-});
 initStart();
 setInterval(() => { tick(); checkMoves(); refresh(); if (++uiN % 5 === 0){ if (state.tab === 'overview'){ renderMoves(); renderCC(); } if (state.tab === 'fleet') renderMoves(); } if (state.tab === 'market' && state.dirtyMarket) renderBook(); if (state.tab === 'ranking') renderRanking(); if (state.tab === 'alliances' && state.wallDirty) renderWall(); }, 200);
 setInterval(saveGame, 30000);
-setInterval(checkMeteor, 15000);
 window.addEventListener('pagehide', () => { saveGame(); pushCloud(); });
 buildSky(document.getElementById('sky-start'),{tw:110,sh:7,sat:6,flare:true});
 buildSky(document.getElementById('sky-app'),{tw:40,sh:4,sat:3});

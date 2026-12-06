@@ -61,12 +61,9 @@ async function getWorkerEnv(env: unknown): Promise<unknown> {
 // CompressionStream) or set content-encoding here or in a server route: the body gets encoded
 // twice and renders garbled.
 export default {
-  async scheduled(_controller: unknown, env: unknown) {
-    try {
-      await processScheduledGameEvents((await getWorkerEnv(env)) as Parameters<typeof processScheduledGameEvents>[0]);
-    } catch (error) {
-      console.error("scheduled handler failed", error);
-    }
+  async scheduled(_controller: unknown, env: unknown, ctx: { waitUntil?: (promise: Promise<unknown>) => void }) {
+    const task = processScheduledGameEvents((await getWorkerEnv(env)) as Parameters<typeof processScheduledGameEvents>[0]);
+    if (ctx?.waitUntil) ctx.waitUntil(task); else await task;
   },
   async fetch(request: Request, env: unknown, ctx: unknown) {
     try {

@@ -1,4 +1,4 @@
-import { BUILDING_COSTS, RESEARCH_COSTS, SHIP_COSTS, levelCost, METEOR_EVENT } from "../shared/balance";
+import { BUILDING_COSTS, RESEARCH_COSTS, SHIP_COSTS, levelCost } from "../shared/balance";
 // Rutas /api de cuentas y sesiones (fase 5, parte 1). Usa la base D1 con el nombre "DB".
 
 const ITER = 100000; // máximo permitido por Cloudflare para PBKDF2
@@ -2588,8 +2588,6 @@ const ROUTES: Record<string, Route> = {
   "POST /api/admin/set-role": setRole,
   "GET /api/admin/assistants": assistantsList,
   "POST /api/admin/permissions": permissionSet,
-  "GET /api/meteor/status": meteorStatusRoute,
-  "POST /api/meteor/resolve": meteorResolveRoute,
 };
 
 
@@ -2780,16 +2778,12 @@ async function runDueRoutes(db:DB,userId:string):Promise<void>{
  }finally{await db.prepare("DELETE FROM sessions WHERE token_hash=?").bind(hash).run();}
 }
 export async function processScheduledGameEvents(env:ApiEnv):Promise<void>{
- console.log("sched env",JSON.stringify(Object.keys(env??{})),typeof env?.DB);
- const diagDb=env?.DB;
- if(diagDb)try{await diagDb.prepare("INSERT INTO save_queue_checks(user_id,queue_key,started_at) VALUES(?,'diag',?) ON CONFLICT(user_id,queue_key) DO UPDATE SET started_at=excluded.started_at").bind("32b79516-008c-4e93-af2c-9ce19e4000da",now()*1000+Object.keys(env??{}).length).run();}catch(e){console.error("diag marker failed",e);}
  const db=env?.DB;if(!db)return;const at=now();
  const rows=await db.prepare("SELECT s.user_id FROM saves s LEFT JOIN save_queue_checks c ON c.user_id=s.user_id AND c.queue_key='sched' ORDER BY COALESCE(c.started_at,0),s.user_id LIMIT 100").all<{user_id:string}>();
  for(const row of rows.results||[]){try{
   const due=await dueTimedWork(db,row.user_id,at);
-  if(due){const done=await processUserTimedState(db,row.user_id,at,false);if(done)await runDueRoutes(db,row.user_id);}
-  try{await maybeSpawnMeteorEvent(db,row.user_id);}catch(e){console.error("meteor event failed",row.user_id,e);}
- await db.prepare("INSERT INTO save_queue_checks(user_id,queue_key,started_at) VALUES(?,'sched',?) ON CONFLICT(user_id,queue_key) DO UPDATE SET started_at=excluded.started_at").bind(row.user_id,at).run();
+  if(due){const done=await processUserTimedState(db,row.user_id,at,false);if(!done)continue;await runDueRoutes(db,row.user_id);}
+  await db.prepare("INSERT INTO save_queue_checks(user_id,queue_key,started_at) VALUES(?,'sched',?) ON CONFLICT(user_id,queue_key) DO UPDATE SET started_at=excluded.started_at").bind(row.user_id,at).run();
  }catch(e){console.error("scheduled game event failed",row.user_id,e);}}
 }
 
@@ -2807,147 +2801,4 @@ export async function handleApi(request: Request, env: ApiEnv): Promise<Response
     console.error(error);
     return json({ error: "Error interno" }, 500);
   }
-}
-
-// ===== EVENTO METEORITO: lógica autoritativa del servidor =====
-// Las funciones son declaraciones (no const) porque ROUTES se evalúa antes que el resto del archivo.
-type MeteorDecision = "collect" | "hide" | "expired";
-type MeteorOutcome = { ok: true; outcome: string; token: number; reward: { metal: number; crystal: number; token: number }; penalty: { metal: number; crystal: number; deut: number }; planets: { coords: string; res: { metal: number; crystal: number; deut: number } }[]; version: number } | { ok: false; status: number; error: string };
-
-// Pierde PENALTY_MULT de cada recurso de cada planeta (las lunas no tienen recursos).
-function applyMeteorPenalty(data: any): { metal: number; crystal: number; deut: number } {
-  const lost = { metal: 0, crystal: 0, deut: 0 };
-  for (const p of data.planets || []) {
-    if (p.moon || !p.res) continue;
-    for (const k of ["metal", "crystal", "deut"] as const) {
-      const have = Math.max(0, Number(p.res[k]) || 0);
-      const amount = Math.floor(have * METEOR_EVENT.PENALTY_MULT);
-      p.res[k] = have - amount;
-      lost[k] += amount;
-    }
-  }
-  return lost;
-}
-
-// Producción de una hora de todas las minas, según el mismo cálculo del servidor que usa el tiempo offline.
-async function meteorHourlyProduction(db: DB, userId: string, data: any, at: number): Promise<{ metal: number; crystal: number }> {
-  const vipUntil = await vipUntilFor(db, userId);
-  const out = { metal: 0, crystal: 0 };
-  for (const p of data.planets || []) {
-    if (p.moon) continue;
-    const r = serverProductionRates(data, p, 3600, at * 1000, vipUntil);
-    out.metal += r.metal;
-    out.crystal += r.crystal;
-  }
-  return out;
-}
-
-// Liquida un evento: cambia la partida y el evento en un solo batch con control de versión.
-async function settleMeteor(db: DB, userId: string, eventId: string, decision: MeteorDecision, at: number): Promise<MeteorOutcome> {
-  const saved = await readPrizeSave(db, userId);
-  if (!saved) return { ok: false, status: 404, error: "No se encontró la partida." };
-  const data = saved.data;
-  const reward = { metal: 0, crystal: 0, token: 0 };
-  let penalty = { metal: 0, crystal: 0, deut: 0 };
-  let outcome: string;
-  let grantToken = false;
-  if (decision === "expired") {
-    outcome = "expired";
-    penalty = applyMeteorPenalty(data);
-  } else if (decision === "hide") {
-    outcome = "safe";
-  } else if (Math.random() < METEOR_EVENT.RISK_CHANCE) {
-    outcome = "collect_lost";
-    penalty = applyMeteorPenalty(data);
-  } else {
-    outcome = "collected";
-    const hourly = await meteorHourlyProduction(db, userId, data, at);
-    const main = (data.planets || []).find((p: any) => !p.moon && p.res);
-    if (main) {
-      const capMetal = capOfSave(Number(main.lvl?.sm) || 0);
-      const capCrystal = capOfSave(Number(main.lvl?.sc) || 0);
-      const haveMetal = Math.max(0, Number(main.res.metal) || 0);
-      const haveCrystal = Math.max(0, Number(main.res.crystal) || 0);
-      const newMetal = Math.min(capMetal, haveMetal + hourly.metal * METEOR_EVENT.METAL_REWARD_MULT);
-      const newCrystal = Math.min(capCrystal, haveCrystal + hourly.crystal * METEOR_EVENT.CRYSTAL_REWARD_MULT);
-      reward.metal = Math.floor(newMetal - haveMetal);
-      reward.crystal = Math.floor(newCrystal - haveCrystal);
-      main.res.metal = haveMetal + reward.metal;
-      main.res.crystal = haveCrystal + reward.crystal;
-    }
-    reward.token = METEOR_EVENT.TOKEN_REWARD;
-    grantToken = true;
-  }
-  const nextVersion = saved.version + 1;
-  const batch = await db.batch([
-    db.prepare("UPDATE saves SET data = ?, version = version + 1, updated_at = ? WHERE user_id = ? AND version = ?")
-      .bind(JSON.stringify(data), at, userId, saved.version),
-    db.prepare("UPDATE meteor_events SET resolved_at = ?, outcome = ? WHERE id = ? AND user_id = ? AND resolved_at IS NULL AND EXISTS (SELECT 1 FROM saves WHERE user_id = ? AND version = ?)")
-      .bind(at, outcome, eventId, userId, userId, nextVersion),
-    ...(data.planets || []).filter((p: any) => p && p.res).map((p: any) =>
-      db.prepare("INSERT INTO save_checks(user_id,planet_id,metal,crystal,deuterium,max_ships,checked_at) SELECT ?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM saves WHERE user_id = ? AND version = ?) ON CONFLICT(user_id,planet_id) DO UPDATE SET metal=excluded.metal,crystal=excluded.crystal,deuterium=excluded.deuterium,checked_at=excluded.checked_at")
-        .bind(userId, saveCheckPlanetId(p), Number(p.res.metal) || 0, Number(p.res.crystal) || 0, Number(p.res.deut) || 0, "{}", at, userId, nextVersion)),
-  ]);
-  if (!batch[0]?.meta?.changes || !batch[1]?.meta?.changes) {
-    return { ok: false, status: 409, error: "Conflicto al resolver el meteorito. Actualiza la partida e inténtalo de nuevo." };
-  }
-  if (grantToken) await creditToken(db, userId, METEOR_EVENT.TOKEN_REWARD, "Meteorito · recompensa");
-  const latest = await readPrizeSave(db, userId);
-  const token = await ensureWallet(db, userId);
-  const planets = (latest?.data.planets || []).filter((p: any) => p && p.res).map((p: any) => ({
-    coords: String(p.coords || ""), res: { metal: Number(p.res.metal) || 0, crystal: Number(p.res.crystal) || 0, deut: Number(p.res.deut) || 0 },
-  }));
-  return { ok: true, outcome, token, reward, penalty, planets, version: latest?.version ?? nextVersion };
-}
-
-// Llamado por el Cron, cada minuto y por cada partida. Liquida eventos vencidos y decide si aparece uno nuevo.
-export async function maybeSpawnMeteorEvent(db: DB, userId: string): Promise<void> {
-  const at = now();
-  const expired = await db.prepare("SELECT id FROM meteor_events WHERE user_id = ? AND resolved_at IS NULL AND expires_at <= ?")
-    .bind(userId, at).all<{ id: string }>();
-  for (const e of expired.results || []) await settleMeteor(db, userId, e.id, "expired", at);
-  const active = await db.prepare("SELECT id FROM meteor_events WHERE user_id = ? AND resolved_at IS NULL LIMIT 1")
-    .bind(userId).first();
-  if (active) return;
-  const last = await db.prepare("SELECT MAX(created_at) AS t FROM meteor_events WHERE user_id = ?")
-    .bind(userId).first<{ t: number | null }>();
-  const sinceLast = last?.t == null ? Infinity : at - last.t;
-  if (sinceLast < METEOR_EVENT.MIN_INTERVAL_HOURS * 3600) return;
-  // Tras MAX_INTERVAL_HOURS sin evento aparece siempre; antes, con probabilidad SPAWN_CHANCE.
-  const forced = last?.t != null && sinceLast >= METEOR_EVENT.MAX_INTERVAL_HOURS * 3600;
-  if (!forced && Math.random() >= METEOR_EVENT.SPAWN_CHANCE) return;
-  await db.prepare("INSERT INTO meteor_events (id, user_id, created_at, expires_at, resolved_at, outcome) VALUES (?, ?, ?, ?, NULL, NULL)")
-    .bind(crypto.randomUUID(), userId, at, at + METEOR_EVENT.DECISION_WINDOW_MINUTES * 60).run();
-}
-
-// GET /api/meteor/status: evento activo y tiempo restante calculado por el servidor.
-async function meteorStatusRoute(request: Request, db: DB): Promise<Response> {
-  const user = await currentUser(request, db);
-  if (!user) return json({ error: "No autorizado" }, 401);
-  const at = now();
-  const row = await db.prepare("SELECT id, expires_at FROM meteor_events WHERE user_id = ? AND resolved_at IS NULL ORDER BY created_at DESC LIMIT 1")
-    .bind(user.id).first<{ id: string; expires_at: number }>();
-  if (!row) return json({ active: null });
-  return json({ active: { id: row.id, remainingSeconds: Math.max(0, row.expires_at - at), expired: row.expires_at <= at } });
-}
-
-// POST /api/meteor/resolve { eventId, decision: "collect" | "hide" }
-async function meteorResolveRoute(request: Request, db: DB): Promise<Response> {
-  const user = await currentUser(request, db);
-  if (!user) return json({ error: "No autorizado" }, 401);
-  const body = await readJson(request);
-  const eventId = String(body?.["eventId"] ?? "");
-  const decision = String(body?.["decision"] ?? "");
-  if (!eventId || eventId.length > 64) return json({ error: "Evento no válido" }, 400);
-  if (decision !== "collect" && decision !== "hide") return json({ error: "Decisión no válida" }, 400);
-  const at = now();
-  const event = await db.prepare("SELECT id, expires_at, resolved_at FROM meteor_events WHERE id = ? AND user_id = ?")
-    .bind(eventId, user.id).first<{ id: string; expires_at: number; resolved_at: number | null }>();
-  if (!event) return json({ error: "El evento no existe." }, 404);
-  if (event.resolved_at !== null) return json({ error: "El evento ya fue resuelto." }, 409);
-  const expired = event.expires_at <= at;
-  const result = await settleMeteor(db, user.id, event.id, expired ? "expired" : decision, at);
-  if (!result.ok) return json({ error: result.error }, result.status);
-  if (expired) return json({ error: "El meteorito ya expiró y se aplicó la penalización.", ...result }, 409);
-  return json({ ...result });
 }
