@@ -899,7 +899,7 @@ const F = {
   fusD:          L => 10 * pw(L)                            // deuterio/h del Reactor de Fusión
 };
 // Capacidad de almacenes/tanques (fórmula dada)
-const capOf = L => 100000 + 50000 * Math.floor(Math.pow(1.6, L));
+const capOf = L => Math.round(10000 * Math.pow(10, 5 * (Math.max(1, Math.floor(L)) - 1) / 49));
 // Costos: fl(base, factor)(N) = Math.floor(base * factor^(N-1))
 const fl = (base, mult) => N => Number.isInteger(base) ? Math.floor(base * Math.pow(mult, N - 1)) : Math.floor(base * 10 * Math.pow(mult, N - 1)) / 10;
 
@@ -921,26 +921,26 @@ const ITEMS = {
   sol: {view:'resources', name:'Planta Solar', icon:'sun', cost:{metal:fl(7.5,1.5), crystal:fl(3,1.5)}, reqs:{},
         desc:'Convierte la radiación estelar en energía eléctrica para todas las instalaciones. Cada nivel aumenta la energía producida y no consume recursos. Si la energía no alcanza, las minas y el sintetizador producen menos; por eso conviene subirla antes que las minas.',
         stats:[['Energía producida','solarE']]},
-  sm:  {view:'resources', name:'Almacén de Metal', icon:'box', cost:{metal:fl(1000,1.6), crystal:fl(250,1.6)}, reqs:{}, bar:true,
+  sm:  {view:'resources', name:'Almacén de Metal', icon:'box', cost:{metal:fl(100,2)}, reqs:{}, bar:true,
         desc:'Guarda el metal extraído. Al llenarse, la producción de metal se detiene.',
         stats:[['Capacidad','cap:metal'],['Almacenado','stored:metal']]},
-  sc:  {view:'resources', name:'Almacén de Cristal', icon:'box', cost:{metal:fl(1000,1.6), crystal:fl(500,1.6)}, reqs:{}, bar:true,
+  sc:  {view:'resources', name:'Almacén de Cristal', icon:'box', cost:{metal:fl(100,2)}, reqs:{}, bar:true,
         desc:'Guarda el cristal producido. Al llenarse, la producción de cristal se detiene.',
         stats:[['Capacidad','cap:crystal'],['Almacenado','stored:crystal']]},
-  tk:  {view:'resources', name:'Tanque de Deuterio', icon:'cylinder', cost:{metal:fl(1000,1.6), crystal:fl(1000,1.6)}, reqs:{}, bar:true,
+  tk:  {view:'resources', name:'Tanque de Deuterio', icon:'cylinder', cost:{metal:fl(100,2)}, reqs:{}, bar:true,
         desc:'Contiene el deuterio sintetizado. Al llenarse, la síntesis se detiene.',
         stats:[['Capacidad','cap:deut'],['Almacenado','stored:deut']]},
   fus: {view:'resources', name:'Reactor de Fusión', icon:'bolt', cost:{metal:fl(900,1.8), crystal:fl(360,1.8), deut:fl(180,1.8)}, reqs:{en:3, lab:2},
         desc:'Genera energía quemando deuterio. Consume deuterio cada hora de forma permanente.',
         stats:[['Energía producida','fusE'],['Consumo de deuterio/h','fusD']]},
-  nan: {view:'facilities', name:'Fábrica de Nanobots', icon:'robot', cost:{metal:fl(1000,2), crystal:fl(300,2), deut:fl(200,2)}, reqs:{rf:2},
+  nan: {view:'facilities', name:'Fábrica de Nanobots', icon:'robot', cost:{metal:fl(100000,2), crystal:fl(50000,2), deut:fl(10000,2)}, reqs:{rf:2},
         desc:'Cada nivel reduce a la mitad el tiempo de construcción de edificios.'},
   ter: {view:'facilities', name:'Terraformer', icon:'globe', cost:{crystal:fl(50000,2), deut:fl(100000,2)}, reqs:{en:6},
         desc:'Remodela el terreno del planeta: +5 campos de construcción por nivel.'},
   silo:{view:'resources', name:'Silo de Misiles', icon:'rocket', cost:{metal:fl(20000,2), crystal:fl(20000,2)}, reqs:{sy:1},
         desc:'Almacena misiles interplanetarios: capacidad de 10 misiles por nivel.',
         stats:[['Capacidad de misiles','missCap'],['Misiles almacenados','missCount']]},
-  rf:  {view:'facilities', name:'Fábrica de Robots', icon:'robot', cost:{metal:fl(400,1.5), crystal:fl(120,1.5)}, reqs:{},
+  rf:  {view:'facilities', name:'Fábrica de Robots', icon:'robot', cost:{metal:fl(40,2), crystal:fl(12,2), deut:fl(20,2)}, reqs:{},
         desc:'Reduce el tiempo de construcción: cada nivel divide la duración base entre (1 + nivel).'},
   sy:  {view:'facilities', name:'Astillero Naval', icon:'ship', cost:{metal:fl(400,1.5), crystal:fl(200,1.5)}, reqs:{},
         desc:'Dique de construcción para naves y defensas. Sin Astillero no se fabrica ninguna unidad.'},
@@ -1589,11 +1589,16 @@ function closeModal(){
 
 /* ============ NIVELES DE LA MINA DE METAL (solo lectura) ============ */
 function levelsTable(levels, id){
-  const rows = levels.map(l => {
-    const out = id === 'sol' ? '+' + fmt(l.energy) + ' energía' : fmt(l.production) + '/h · −' + fmt(l.energy) + ' energía';
-    return `<tr><td class="r mono">${l.level}</td><td class="r mono">${out}</td><td class="r mono">${fmt(l.metal)}</td><td class="r mono">${fmt(l.crystal)}</td><td class="r mono">${fmt(l.deut)}</td><td class="r mono">${durHMS(l.seconds)}</td></tr>`;
-  }).join('');
-  return `<div class="sm-table"><table class="table"><thead><tr><th class="r">Nivel</th><th class="r">Producción / Energía</th><th class="r">Coste Metal</th><th class="r">Coste Cristal</th><th class="r">Coste Deut</th><th class="r">Tiempo</th></tr></thead><tbody>${rows}</tbody></table></div><p class="muted" style="font-size:12px">Solo lectura. Para mejorar, usa Mejorar en la tarjeta. La producción no incluye bonificaciones de alianza, clase, geólogo ni VIP.</p>`;
+  const mine = !!MINE_L1[id], storage = ['sm','sc','tk'].includes(id);
+  const head = mine ? 'Producción / Energía' : storage ? 'Capacidad' : 'Efecto en tiempo';
+  const effect = l => {
+    if (mine) return id === 'sol' ? '+' + fmt(l.energy) + ' energía' : fmt(l.production) + '/h · −' + fmt(l.energy) + ' energía';
+    if (storage) return fmt(l.capacity);
+    if (id === 'rf') return '÷ ' + fmt(1 + l.level);
+    return '÷ ' + fmt(Math.pow(2, l.level));
+  };
+  const rows = levels.map(l => `<tr><td class="r mono">${l.level}</td><td class="r mono">${effect(l)}</td><td class="r mono">${fmt(l.metal)}</td><td class="r mono">${fmt(l.crystal)}</td><td class="r mono">${fmt(l.deut)}</td><td class="r mono">${durHMS(l.seconds)}</td></tr>`).join('');
+  return `<div class="sm-table"><table class="table"><thead><tr><th class="r">Nivel</th><th class="r">${head}</th><th class="r">Coste Metal</th><th class="r">Coste Cristal</th><th class="r">Coste Deut</th><th class="r">Tiempo</th></tr></thead><tbody>${rows}</tbody></table></div><p class="muted" style="font-size:12px">Solo lectura. Para mejorar, usa Mejorar en la tarjeta. La producción no incluye bonificaciones de alianza, clase, geólogo ni VIP.</p>`;
 }
 async function openLevelsModal(id){
   openModal('Niveles del edificio', '<div id="levels-body" class="muted">Cargando niveles…</div>', null, true);
@@ -2952,7 +2957,7 @@ function canAfford(id){
 /* Tiempo de construcción en segundos simulados: (metal+cristal)/(2500·(1+robots)) horas,
    reducido por Fábrica de Nanobots (÷2 por nivel) y por Gravitón (-2 % por nivel). */
 // Minas y planta solar (Fase 1): tiempo de nivel 1 y curva de tramos. Igual que balance.ts.
-const MINE_L1 = { mm: 108, mc: 103, ds: 432, sol: 151 };
+const MINE_L1 = { mm: 108, mc: 103, ds: 432, sol: 151, rf: 864, nan: 3600, sm: 300, sc: 300, tk: 300 };
 function mineBaseSeconds(id, N){
   const t20 = 108 * Math.pow(1.25, 19);
   let shape;

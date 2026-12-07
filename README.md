@@ -149,7 +149,8 @@ Si puedes avanzar con una suposición razonable, avanza y dilo en el resumen. No
 
 ## Reglas del juego ya decididas (no cambiar sin aprobación)
 
-- Costos: edificios, almacenes, instalaciones e investigación ×10; naves y defensas ×5. El tiempo de construcción sigue el costo, salvo la Mina de Metal, la Mina de Cristal, el Sintetizador de Deuterio y la Planta Solar, que usan una curva por tramos (`mineBuildSecondsBase` en `balance.ts`).
+- Costos: edificios, almacenes, instalaciones e investigación ×10; naves y defensas ×5. El tiempo de construcción sigue el costo, salvo los edificios de `MINE_BUILD_L1_SECONDS` en `balance.ts`, que usan una curva por tramos (`mineBuildSecondsBase`): Mina de Metal, Mina de Cristal, Sintetizador de Deuterio, Planta Solar (Fase 1), Fábrica de Robots, Fábrica de Nanobots, Almacén de Metal, Almacén de Cristal y Tanque de Deuterio (Fase 2).
+- Fase 2 (Instalaciones y Almacenes): Fábrica de Robots `40/12/20` base ×2 por nivel, tiempo nivel 1 de 864 s y divide el tiempo de construcción entre (1 + nivel). Fábrica de Nanobots `100000/50000/10000` base ×2, tiempo nivel 1 de 3600 s y divide entre 2^nivel. Almacenes `100` base de metal ×2 por nivel (sm, sc y tk cuestan 1000 de metal en el nivel 1), tiempo nivel 1 de 300 s. Capacidad de almacén (`storageCapacity` en `balance.ts`): 10.000 en el nivel 1 (y en el 0), 1.000.000.000 en el nivel 50, ×1,2634 por nivel. Al aplicar la capacidad, los recursos por encima del nuevo límite se recortan. El Hangar queda para una fase posterior.
 - Minas y planta solar (Fase 1): producción `30`, `20` y `10` × nivel × 1,1^nivel por hora (metal, cristal y deuterio); energía de mina `10` × nivel × 1,1^nivel y de planta solar `20` × nivel × 1,1^nivel. No aplican ×3 ni bonificaciones de alianza, clase, geólogo ni VIP.
 - Cola de construcción: 1 orden gratis, hasta 4 con VIP.
 - VIP: 98.684 TOKEN por 30 días, +50 % producción, construcción, naves y cola.

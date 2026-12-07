@@ -6,6 +6,7 @@ import { resolve } from "node:path";
 import {
   saveBuildingCost, saveLevelBuildSeconds, researchCostFor, researchSeconds, serverShipBuildSeconds, SAVE_SHIP_COSTS,
 } from "../api/handle";
+import { storageCapacity } from "../shared/balance";
 
 const html = readFileSync(resolve(process.cwd(), "public/forja-astral.html"), "utf8");
 type Costs = { metal: number; crystal: number; deut: number };
@@ -71,6 +72,19 @@ describe("paridad cliente/servidor: costes", () => {
   it("naves y defensas: coste por unidad igual que el cliente", () => {
     expect(Object.fromEntries(Object.entries(SAVE_SHIP_COSTS).map(([k, v]) => [k, { metal: v[0], crystal: v[1], deut: v[2] }])))
       .toEqual(Object.fromEntries(clientShips));
+  });
+});
+
+describe("paridad cliente/servidor: almacenes", () => {
+  const capSrc = html.match(/const capOf = [^;]+;/)?.[0] ?? "";
+  const clientCap = capSrc ? new Function(capSrc + " return capOf;")() as (level: number) => number : null;
+  it("capacidad de almacén igual que el cliente (niveles 0 a 50)", () => {
+    expect(clientCap).not.toBeNull();
+    for (let n = 0; n <= 50; n++) expect({ n, cap: storageCapacity(n) }).toEqual({ n, cap: clientCap!(n) });
+  });
+  it("progresión: nivel 1 = 10.000 y nivel 50 = 1.000.000.000", () => {
+    expect(storageCapacity(1)).toBe(10000);
+    expect(storageCapacity(50)).toBe(1000000000);
   });
 });
 

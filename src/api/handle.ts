@@ -1,4 +1,4 @@
-import { BUILDING_COSTS, RESEARCH_COSTS, SHIP_COSTS, levelCost, mineBuildSecondsBase, MINE_BUILD_L1_SECONDS } from "../shared/balance";
+import { BUILDING_COSTS, RESEARCH_COSTS, SHIP_COSTS, levelCost, mineBuildSecondsBase, MINE_BUILD_L1_SECONDS, storageCapacity } from "../shared/balance";
 // Rutas /api de cuentas y sesiones (fase 5, parte 1). Usa la base D1 con el nombre "DB".
 
 const ITER = 100000; // máximo permitido por Cloudflare para PBKDF2
@@ -350,7 +350,9 @@ const buildingLevels: Route = async (request, db) => {
       energy: Math.round((perEnergy[id] ?? 0) * pw(n)),
       metal: cost.metal,
       crystal: cost.crystal,
+      deut: cost.deut,
       seconds: mineBuildSecondsBase(id, n),
+      capacity: ["sm", "sc", "tk"].includes(id) ? storageCapacity(n) : undefined,   // solo almacenes
     });
   }
   return json({ id, levels });
@@ -454,8 +456,7 @@ function validateSaveTree(v: unknown, key = "", depth = 0): boolean {
   return Object.entries(v).every(([k, x]) => k.length <= 100 && validateSaveTree(x, k, depth + 1));
 }
 function capOfSave(level: number): number {
-  const cap = 100000 + 50000 * Math.floor(Math.pow(1.6, level));
-  return Number.isFinite(cap) ? Math.min(cap, 1e15) : 1e15;
+  return storageCapacity(level);
 }
 function clipSaveResources(data: any): boolean {
   let normalized = false;

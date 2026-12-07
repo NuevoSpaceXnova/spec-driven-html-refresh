@@ -5,9 +5,9 @@
 // Edificios: [metal, cristal, deuterio, factor por nivel]. Coste de nivel N = floor(base × factor^(N-1)) × 10.
 export const BUILDING_COSTS: Record<string, [number, number, number, number]> = {
   mm:[6,1.5,0,1.5], mc:[4.8,2.4,0,1.6], ds:[22.5,7.5,0,1.5], sol:[7.5,3,0,1.5],
-  sm:[1000,250,0,1.6], sc:[1000,500,0,1.6], tk:[1000,1000,0,1.6],
-  rf:[400,120,0,1.5], sy:[400,200,0,1.5], lab:[200,400,0,1.6],
-  fus:[900,360,180,1.8], nan:[1000,300,200,2], ter:[0,50000,100000,2], silo:[20000,20000,0,2],
+  sm:[100,0,0,2], sc:[100,0,0,2], tk:[100,0,0,2],
+  rf:[40,12,20,2], sy:[400,200,0,1.5], lab:[200,400,0,1.6],
+  fus:[900,360,180,1.8], nan:[100000,50000,10000,2], ter:[0,50000,100000,2], silo:[20000,20000,0,2],
   lb:[20000,40000,20000,2], ph:[10000,20000,0,2], jg:[200000,100000,100000,2],
 };
 
@@ -32,10 +32,15 @@ export function levelCost(base: number, factor: number, level: number): number {
   return Math.floor(base * Math.pow(factor, level - 1)) * 10;
 }
 
-// ===== MINAS Y PLANTA SOLAR (Fase 1): tiempos por tramos =====
-// Nivel 1: mm 108 s, mc 103 s, ds 432 s, sol 151 s. Del nivel 1 al 20: ×1,25 por nivel.
-// Del 21 al 50 sigue la curva de la mina de metal (17 h 20 min en el nivel 30 y 25 d 1 h en el 50), escalada por el tiempo del nivel 1.
-export const MINE_BUILD_L1_SECONDS: Record<string, number> = { mm: 108, mc: 103, ds: 432, sol: 151 };
+// ===== MINAS, PLANTA SOLAR (Fase 1), FÁBRICAS Y ALMACENES (Fase 2): tiempos por tramos =====
+// Nivel 1: mm 108 s, mc 103 s, ds 432 s, sol 151 s, rf 864 s, nan 3600 s, sm/sc/tk 300 s.
+// Del nivel 1 al 20: ×1,25 por nivel. Del 21 al 50 sigue la misma curva (17 h 20 min en el nivel 30 y 25 d 1 h en el 50 para la mina de metal), escalada por el tiempo del nivel 1.
+export const MINE_BUILD_L1_SECONDS: Record<string, number> = { mm: 108, mc: 103, ds: 432, sol: 151, rf: 864, nan: 3600, sm: 300, sc: 300, tk: 300 };
+// Capacidad de almacén: nivel 1 = 10.000 y nivel 50 = 1.000.000.000 (×1,2634 por nivel). Nivel 0 = nivel 1.
+export function storageCapacity(level: number): number {
+  const n = Math.max(1, Math.floor(level));
+  return Math.round(10000 * Math.pow(10, 5 * (n - 1) / 49));
+}
 export function mineBuildSecondsBase(id: string, level: number): number {
   const L1 = MINE_BUILD_L1_SECONDS[id];
   if (!L1) return 0;
