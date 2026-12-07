@@ -944,8 +944,10 @@ const ITEMS = {
         desc:'Reduce el tiempo de construcción: cada nivel divide la duración base entre (1 + nivel).'},
   sy:  {view:'facilities', name:'Astillero Naval', icon:'ship', cost:{metal:fl(400,1.5), crystal:fl(200,1.5)}, reqs:{},
         desc:'Dique de construcción para naves y defensas. Sin Astillero no se fabrica ninguna unidad.'},
-  lab: {view:'facilities', name:'Laboratorio de Investigación', icon:'flask', cost:{metal:fl(200,1.6), crystal:fl(400,1.6)}, reqs:{},
-        desc:'Centro de estudio. Desbloquea las investigaciones (nivel 1 o superior).'},
+  lab: {view:'facilities', name:'Laboratorio de Investigación', icon:'flask', cost:{metal:fl(20,2), crystal:fl(40,2), deut:fl(20,2)}, reqs:{},
+        desc:'Centro de estudio. Desbloquea las investigaciones y divide su tiempo entre (1 + nivel/2).'},
+  uni: {view:'facilities', name:'Universidad', icon:'flask', cost:{metal:fl(50000,2), crystal:fl(30000,2), deut:fl(10000,2)}, reqs:{lab:1},
+        desc:'Reduce 8 % el tiempo de investigación por nivel (tope en el nivel 12).'},
   lb:  {view:'moon', name:'Base Lunar', icon:'building', cost:{metal:fl(20000,2), crystal:fl(40000,2), deut:fl(20000,2)}, reqs:{},
         desc:'Urbaniza la luna: +3 campos de construcción por nivel.'},
   ph:  {view:'moon', name:'Sensor Phalanx', icon:'globe', cost:{metal:fl(10000,2), crystal:fl(20000,2)}, reqs:{lb:1},
@@ -960,7 +962,7 @@ const CAP_RES = {sm:'metal', sc:'crystal', tk:'deut'};
 // Investigación: requisitos previos sobre los niveles comunes a todos los planetas
 Object.assign(ITEMS, {
   en: {view:'research', name:'Tecnología de Energía', icon:'bolt', reqs:{lab:1}, cost:{crystal:fl(800,2), deut:fl(400,2)},
-       desc:'Optimiza los módulos de captación. +5 % de energía solar por nivel.'},
+       stats:[['Bono actual','bonus:en']], desc:'Optimiza los módulos de captación. +5 % de energía solar por nivel.'},
   cm: {view:'research', name:'Tecnología de Combustión', icon:'droplet', reqs:{lab:1}, cost:{metal:fl(400,2), deut:fl(600,2)},
        desc:'Motores de combustión avanzados. +5 % de producción de deuterio por nivel.'},
   bl: {view:'research', name:'Blindaje de Naves', icon:'cube', reqs:{lab:1}, cost:{metal:fl(1000,2)},
@@ -984,7 +986,16 @@ Object.assign(ITEMS, {
   hy: {view:'research', name:'Tecnología de Hiperespacio', icon:'globe', reqs:{en:6, hd:2}, cost:{metal:fl(4000,2), crystal:fl(4000,2), deut:fl(2000,2)},
        desc:'+5 % de capacidad de carga de todas las naves por nivel.'},
   gv: {view:'research', name:'Gravitón', icon:'atom', reqs:{ap:2, en:12}, cost:{crystal:fl(20000,2), deut:fl(10000,2)},
-       desc:'Requisito de la Estrella de la Muerte. Reduce 2 % el tiempo de construcción por nivel.'}
+       desc:'Requisito de la Estrella de la Muerte. Reduce 2 % el tiempo de construcción por nivel.'},
+  // PROVISIONALES (Fase 3): costes y tiempos sin valor del Plan Maestro.
+  pm: {view:'research', name:'Producción de Metal', icon:'cube', reqs:{lab:1}, cost:{metal:fl(800,2), deut:fl(400,2)}, stats:[['Bono actual','bonus:pm']],
+       desc:'Cada nivel suma +2 % de producción de metal en las minas.'},
+  pc: {view:'research', name:'Producción de Cristal', icon:'diamond', reqs:{lab:1}, cost:{crystal:fl(400,2), deut:fl(600,2)}, stats:[['Bono actual','bonus:pc']],
+       desc:'Cada nivel suma +2 % de producción de cristal en las minas.'},
+  hp: {view:'research', name:'Producción de Hidrógeno', icon:'droplet', reqs:{lab:1}, cost:{crystal:fl(800,2), deut:fl(400,2)}, stats:[['Bono actual','bonus:hp']],
+       desc:'Cada nivel suma +2 % de producción de deuterio en los sintetizadores.'},
+  ri: {view:'research', name:'Red de Investigación Intergaláctica', icon:'globe', reqs:{hy:8, cp:8}, cost:{metal:fl(1500,2), crystal:fl(800,2), deut:fl(600,2)},
+       desc:'Suma los laboratorios de todos tus planetas para investigar.'}
 });
 
 /* Naves y defensas. a = ataque, sh = escudo por unidad, s = estructura por unidad, cargo = capacidad, fuel = combustible por viaje.
@@ -1068,9 +1079,9 @@ const TABS = [
 ];
 
 // Listas de claves derivadas del catálogo
-const BUILD_KEYS = ['mm','mc','ds','sol','sm','sc','tk','rf','sy','lab','fus','nan','ter','silo'];
+const BUILD_KEYS = ['mm','mc','ds','sol','sm','sc','tk','rf','sy','lab','uni','fus','nan','ter','silo'];
 const MOON_KEYS  = ['lb','rf','sy','ph','jg'];
-const TECH_KEYS  = ['en','cm','bl','es','cp','ap','lz','io','pl','im','hd','hy','gv'];
+const TECH_KEYS  = ['en','cm','bl','es','cp','ap','lz','io','pl','im','hd','hy','gv','pm','pc','hp','ri'];
 const SHIP_KEYS  = Object.keys(SHIPS).filter(k => !SHIPS[k].defense);
 const DEF_KEYS   = Object.keys(SHIPS).filter(k => SHIPS[k].defense);
 const UNIT_KEYS  = Object.keys(SHIPS);
@@ -1589,11 +1600,13 @@ function closeModal(){
 
 /* ============ NIVELES DE LA MINA DE METAL (solo lectura) ============ */
 function levelsTable(levels, id){
-  const mine = !!MINE_L1[id], storage = ['sm','sc','tk'].includes(id);
+  const mine = ['mm','mc','ds','sol'].includes(id), storage = ['sm','sc','tk'].includes(id);
   const head = mine ? 'Producción / Energía' : storage ? 'Capacidad' : 'Efecto en tiempo';
   const effect = l => {
     if (mine) return id === 'sol' ? '+' + fmt(l.energy) + ' energía' : fmt(l.production) + '/h · −' + fmt(l.energy) + ' energía';
     if (storage) return fmt(l.capacity);
+    if (id === 'lab') return '÷ ' + fmt(1 + l.level / 2);
+    if (id === 'uni') return '−' + fmt(8 * Math.min(l.level, 12)) + ' %';
     if (id === 'rf') return '÷ ' + fmt(1 + l.level);
     return '÷ ' + fmt(Math.pow(2, l.level));
   };
@@ -2934,9 +2947,9 @@ function ratesForPlanet(P){
   const energyCons = F.consMetal(L.mm || 0) * prodFactor('mm') + F.consCrystal(L.mc || 0) * prodFactor('mc') + F.consDeut(L.ds || 0) * prodFactor('ds');
   const eff = energyCons > energyProd ? energyProd / energyCons : 1;
   return {
-    metal:F.hourlyMetal(L.mm || 0) * eff * prodFactor('mm'),
-    crystal:F.hourlyCrystal(L.mc || 0) * eff * prodFactor('mc'),
-    deut:F.hourlyDeut(L.ds || 0) * (1 + 0.05 * (L.cm || 0)) * eff * prodFactor('ds'),
+    metal:F.hourlyMetal(L.mm || 0) * (1 + 0.02 * (L.pm || 0)) * eff * prodFactor('mm'),
+    crystal:F.hourlyCrystal(L.mc || 0) * (1 + 0.02 * (L.pc || 0)) * eff * prodFactor('mc'),
+    deut:F.hourlyDeut(L.ds || 0) * (1 + 0.05 * (L.cm || 0)) * (1 + 0.02 * (L.hp || 0)) * eff * prodFactor('ds'),
     fusCons:F.fusD(L.fus || 0)
   };
 }
@@ -2957,7 +2970,7 @@ function canAfford(id){
 /* Tiempo de construcción en segundos simulados: (metal+cristal)/(2500·(1+robots)) horas,
    reducido por Fábrica de Nanobots (÷2 por nivel) y por Gravitón (-2 % por nivel). */
 // Minas y planta solar (Fase 1): tiempo de nivel 1 y curva de tramos. Igual que balance.ts.
-const MINE_L1 = { mm: 108, mc: 103, ds: 432, sol: 151, rf: 864, nan: 3600, sm: 300, sc: 300, tk: 300 };
+const MINE_L1 = { mm: 108, mc: 103, ds: 432, sol: 151, rf: 864, nan: 3600, sm: 300, sc: 300, tk: 300, lab: 864, uni: 3600 };
 function mineBaseSeconds(id, N){
   const t20 = 108 * Math.pow(1.25, 19);
   let shape;
@@ -2985,9 +2998,25 @@ function reflowQueue(P){
   (P.queueExtra || []).forEach(x => { x.end = t + x.total; t = x.end; });
 }
 
-// Tiempos de investigación (minutos en nivel 1; cada nivel nuevo tarda 1,5 veces más). Igual que el servidor.
-const RESEARCH_BASE_MIN = {en:10, cm:10, bl:15, es:10, cp:12, ap:60, lz:15, io:25, pl:60, im:30, hd:45, hy:90, gv:120};
-function researchSecondsOf(id, target){ return Math.round(RESEARCH_BASE_MIN[id] * 60 * Math.pow(1.5, target - 1)); }
+// Tiempos de investigación (minutos en nivel 1; cada nivel nuevo tarda 1,5 veces más). Igual que src/shared/balance.ts.
+// pm, pc, hp y ri son PROVISIONALES (sin valor del Plan Maestro).
+const RESEARCH_BASE_MIN = {en:10, cm:10, bl:15, es:10, cp:12, ap:60, lz:15, io:25, pl:60, im:30, hd:45, hy:90, gv:120, pm:60, pc:60, hp:60, ri:90};
+const BONUS_PER_LEVEL = {en:5, pm:2, pc:2, hp:2};
+function researchSecondsCalc(id, target, lab, uni){
+  const base = RESEARCH_BASE_MIN[id] * 60 * Math.pow(1.5, target - 1);
+  const uniMul = 1 - 0.08 * Math.min(Math.max(0, uni), 12);
+  return Math.max(1, Math.round(base / (1 + Math.max(0, lab) / 2) * uniMul));
+}
+// Laboratorio y Universidad del imperio: la Red de Investigación (ri) suma los laboratorios; las lunas no cuentan.
+function researchCtx(){
+  const cols = state.planets.filter(P => !P.moon);
+  const labs = cols.map(P => Number((P.lvl || {}).lab) || 0);
+  const ri = cols.reduce((m, P) => Math.max(m, Number((P.lvl || {}).ri) || 0), 0);
+  const lab = ri > 0 ? labs.reduce((s, x) => s + x, 0) : Math.max(0, ...labs);
+  const uni = cols.reduce((m, P) => Math.max(m, Number((P.lvl || {}).uni) || 0), 0);
+  return {lab, uni};
+}
+function researchSecondsOf(id, target){ const c = researchCtx(); return researchSecondsCalc(id, target, c.lab, c.uni); }
 function maxTechLevel(id){ return state.planets.filter(P => !P.moon).reduce((m, P) => Math.max(m, (P.lvl[id] || 0)), 0); }
 function queuedTechTarget(id){ return state.resQueue.filter(x => x.id === id).reduce((m, x) => Math.max(m, Number(x.target) || 0), maxTechLevel(id)); }
 function resTargetOf(id){ return queuedTechTarget(id) + 1; }
@@ -3012,7 +3041,8 @@ async function queueResearch(id){
   RES.forEach(r => { state.res[r] -= c[r]; });
   state.spent += c.metal + c.crystal + c.deut;
   const start = Math.max(Math.floor(Date.now() / 1000), resQueueEnd());
-  state.resQueue.push({id, target: N, planetIndex: state.active, start, end: start + researchSecondsOf(id, N), darkSpendId});
+  const total = researchSecondsOf(id, N);   // duración fija al encolar: el servidor la valida y no cambia
+  state.resQueue.push({id, target: N, planetIndex: state.active, start, total, end: start + total, darkSpendId});
   saveGame();
   if (!(await pushCloud())) { if (darkSpendId) await walletDarkRefund(darkSpendId); await pullCloud(); setStatus('El servidor no confirmó la investigación. Se restauró el estado anterior.',true); return; }
   setStatus('Investigación en cola y sincronizada: ' + ITEMS[id].name + ' nivel ' + N + '.');
@@ -3026,7 +3056,7 @@ async function cancelResearch(id, target){
   state.active = Math.max(0, Math.min(state.planets.length-1, pi)); bindActive();
   const c = costOf(id,target); RES.forEach(k => state.res[k] = Math.min(resourceCapacity(k), state.res[k] + c[k]));
   state.spent = Math.max(0,state.spent-c.metal-c.crystal-c.deut); state.resQueue.splice(i,1);
-  let cursor = Math.floor(Date.now()/1000); state.resQueue.forEach(x => { x.start=cursor; x.end=cursor+researchSecondsOf(x.id,x.target); cursor=x.end; });
+  let cursor = Math.floor(Date.now()/1000); state.resQueue.forEach(x => { x.start=cursor; x.end=cursor+(x.total||researchSecondsOf(x.id,x.target)); cursor=x.end; });
   state.active=old; bindActive(); saveGame(); if (!(await pushCloud())) { await pullCloud(); setStatus('El servidor no confirmó la cancelación. Se restauró el estado guardado.', true); return; } await walletPull(); setStatus('Investigación cancelada y sincronizada. Recursos reembolsados.'); refresh();
 }
 async function accelerateResearch(id,target){
@@ -4447,9 +4477,9 @@ function viewFacilities(){
 // Producción por edificio con el porcentaje elegido
 function prodRow(k){
   const L = state.lvl, e = energy(), sp = state.speed, bon = 1 + allianceBonus(), f = prodFactor(k);
-  if (k === 'mm')  return {e: -F.consMetal(L.mm) * f, h: F.hourlyMetal(L.mm) * e.eff * f * sp};
-  if (k === 'mc')  return {e: -F.consCrystal(L.mc) * f, h: F.hourlyCrystal(L.mc) * e.eff * f * sp};
-  if (k === 'ds')  return {e: -F.consDeut(L.ds) * f, h: F.hourlyDeut(L.ds) * (1 + 0.05 * L.cm) * e.eff * f * sp};
+  if (k === 'mm')  return {e: -F.consMetal(L.mm) * f, h: F.hourlyMetal(L.mm) * (1 + 0.02 * (L.pm || 0)) * e.eff * f * sp};
+  if (k === 'mc')  return {e: -F.consCrystal(L.mc) * f, h: F.hourlyCrystal(L.mc) * (1 + 0.02 * (L.pc || 0)) * e.eff * f * sp};
+  if (k === 'ds')  return {e: -F.consDeut(L.ds) * f, h: F.hourlyDeut(L.ds) * (1 + 0.05 * L.cm) * (1 + 0.02 * (L.hp || 0)) * e.eff * f * sp};
   if (k === 'sol') return {e: F.solar(L.sol) * (1 + 0.05 * L.en) * (1 + (officerOn('eng') ? 0.20 : 0)) * f, h: 0};
   return {e: F.fusE(L.fus || 0) * f, h: -F.fusD(L.fus || 0) * sp};
 }
@@ -4658,10 +4688,10 @@ function techCard(id){
   </article>`;
 }
 const RES_CATS = [
-  ['basic',   'Investigación Básica',      'bolt',  ['en','lz','io','pl']],
+  ['basic',   'Investigación Básica',      'bolt',  ['en','lz','io','pl','pm','pc','hp']],
   ['prop',    'Tecnología de Propulsión',  'rocket',['cm','im','hd','hy']],
   ['combat',  'Investigación de Combate',  'sword', ['cp','bl']],
-  ['adv',     'Investigación Avanzada',    'atom',  ['es','ap','gv']]
+  ['adv',     'Investigación Avanzada',    'atom',  ['es','ap','gv','ri']]
 ];
 function viewResearch(){
   const cat = RES_CATS.find(c => c[0] === state.resCat) || RES_CATS[0];
@@ -5221,6 +5251,7 @@ function valueOf(key){
     case 'fusD':    return fmt(F.fusD(L.fus || 0));
     case 'missCap': return fmt(10 * (L.silo || 0));
     case 'missCount': return fmt(state.fleet.mi || 0);
+    case 'bonus':   return '+' + fmt((BONUS_PER_LEVEL[a] || 0) * (L[a] || 0)) + ' %';
     case 'cap':     return fmt(capOf(L[CAP_KEY[a]] || 0));
     case 'stored':  return fmt(state.res[a]);
     case 'planet':  return P ? P.name : 'Ceres Prima';

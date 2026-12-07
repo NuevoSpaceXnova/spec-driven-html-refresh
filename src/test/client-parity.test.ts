@@ -4,9 +4,9 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
-  saveBuildingCost, saveLevelBuildSeconds, researchCostFor, researchSeconds, serverShipBuildSeconds, SAVE_SHIP_COSTS,
+  saveBuildingCost, saveLevelBuildSeconds, researchCostFor, researchSeconds, researchDuration, serverShipBuildSeconds, SAVE_SHIP_COSTS,
 } from "../api/handle";
-import { storageCapacity } from "../shared/balance";
+import { storageCapacity, researchContextOf } from "../shared/balance";
 
 const html = readFileSync(resolve(process.cwd(), "public/forja-astral.html"), "utf8");
 type Costs = { metal: number; crystal: number; deut: number };
@@ -130,7 +130,39 @@ describe("paridad cliente/servidor: tiempos", () => {
   it("investigación: tiempo de cada nivel igual que el cliente", () => {
     for (const id of researchIds) for (let t = 1; t <= 6; t++) {
       const cliente = Math.round((researchBase[id] as number) * 60 * Math.pow(1.5, t - 1));
-      expect({ id, t, sec: researchSeconds(id, t) }).toEqual({ id, t, sec: cliente });
+      expect({ id, t, sec: researchSeconds(id, t, []) }).toEqual({ id, t, sec: cliente });
     }
+  });
+});
+
+describe("paridad cliente/servidor: laboratorio y universidad en investigación", () => {
+  // Se evalúa la función real del cliente (researchSecondsCalc) para no duplicar la fórmula.
+  const calcSrc = html.match(/const RESEARCH_BASE_MIN = \{[^}]*\};[\s\S]*?function researchSecondsCalc\([\s\S]*?\n\}/)?.[0] ?? "";
+  const clientCalc = calcSrc
+    ? new Function(calcSrc + "; return researchSecondsCalc;")() as (id: string, t: number, lab: number, uni: number) => number
+    : null;
+  it("tiempo con laboratorio y universidad igual que el cliente", () => {
+    expect(clientCalc).not.toBeNull();
+    for (const id of researchIds) for (let t = 1; t <= 6; t++) for (const lab of [0, 1, 4, 9]) for (const uni of [0, 5, 12, 15]) {
+      const planets = [{ lvl: { lab, uni } }];
+      expect({ id, t, lab, uni, sec: researchSeconds(id, t, planets) })
+        .toEqual({ id, t, lab, uni, sec: clientCalc!(id, t, lab, uni) });
+    }
+  });
+  it("Universidad: tope en el nivel 12 (−96 % como máximo) y mínimo de 1 segundo", () => {
+    const sin = researchSeconds("hy", 1, []);
+    expect(researchSeconds("hy", 1, [{ lvl: { uni: 12 } }])).toBe(Math.round(sin * 0.04));
+    expect(researchSeconds("hy", 1, [{ lvl: { uni: 15 } }])).toBe(Math.round(sin * 0.04));
+    expect(researchSeconds("en", 1, [{ lvl: { lab: 1000, uni: 12 } }])).toBeGreaterThanOrEqual(1);
+  });
+  it("sin Red de Investigación se usa el laboratorio más alto; con ella, la suma de todos los planetas", () => {
+    expect(researchContextOf([{ lvl: { lab: 3 } }, { lvl: { lab: 2 } }]).lab).toBe(3);
+    expect(researchContextOf([{ lvl: { lab: 3 } }, { lvl: { lab: 2, ri: 1 } }]).lab).toBe(5);
+    expect(researchContextOf([{ lvl: { lab: 9 }, moon: true }, { lvl: { lab: 1 } }]).lab).toBe(1);
+  });
+  it("la duración guardada al encolar no depende de cambios posteriores", () => {
+    const q = { id: "en", target: 2, total: 777 };
+    expect(researchDuration(q, [{ lvl: { lab: 20 } }])).toBe(777);
+    expect(researchDuration({ id: "en", target: 2 }, [])).toBe(researchSeconds("en", 2, []));
   });
 });

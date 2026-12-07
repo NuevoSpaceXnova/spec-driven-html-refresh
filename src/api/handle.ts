@@ -1,4 +1,4 @@
-import { BUILDING_COSTS, RESEARCH_COSTS, SHIP_COSTS, levelCost, mineBuildSecondsBase, MINE_BUILD_L1_SECONDS, storageCapacity } from "../shared/balance";
+import { BUILDING_COSTS, RESEARCH_COSTS, RESEARCH_IDS, SHIP_COSTS, levelCost, mineBuildSecondsBase, MINE_BUILD_L1_SECONDS, storageCapacity, researchSecondsCore, researchContextOf } from "../shared/balance";
 // Rutas /api de cuentas y sesiones (fase 5, parte 1). Usa la base D1 con el nombre "DB".
 
 const ITER = 100000; // máximo permitido por Cloudflare para PBKDF2
@@ -423,9 +423,9 @@ const permissionSet: Route = async (request, db, env) => {
 // Partida de la cuenta. Control de versión: si otra pestaña guardó antes, responde 409 con la copia actual.
 const MAX_SAVE_CHARS = 1_500_000;
 const SAVE_TOP_KEYS = ["v","expFlights","resQueue","token","planets","active","moves","inbox","market","galaxy","debris","speed","navCollapsed","vipUntil","dark","dmShips","animOff","accountLevel","seasonMax","seasonStart","levelPts","levelSince","simSec","spent","daily","expLog","alliance","alliances","ranking","profile","wallet","txs","officers","empireClass","vacation","prod","stats","referrals"];
-const SAVE_LEVEL_KEYS = ["mm","mc","ds","sol","sm","sc","tk","rf","sy","lab","fus","nan","ter","silo","lb","ph","jg","en","cm","bl","es","cp","ap","lz","io","pl","im","hd","hy","gv"];
+const SAVE_LEVEL_KEYS = ["mm","mc","ds","sol","sm","sc","tk","rf","sy","lab","fus","nan","ter","silo","lb","ph","jg","uni","en","cm","bl","es","cp","ap","lz","io","pl","im","hd","hy","gv","pm","pc","hp","ri"];
 const SAVE_UNIT_KEYS = ["nc","ng","cz","ch","cr","bt","ac","bm","de","dr","rc","sp","co","sat","lm","ll","lg","gc","ci","cpl","cs","cg","mi"];
-const SAVE_BUILD_KEYS = ["mm","mc","ds","sol","sm","sc","tk","rf","sy","lab","fus","nan","ter","silo","lb","ph","jg"];
+const SAVE_BUILD_KEYS = ["mm","mc","ds","sol","sm","sc","tk","rf","sy","lab","uni","fus","nan","ter","silo","lb","ph","jg"];
 const SAVE_PLANET_KEYS = ["name","coords","parent","moon","queue","queueExtra","shipQueue","res","lvl","fleet"];
 // "spent" es un contador neto: al cancelar una construcción se resta el coste reembolsado.
 const SAVE_SIGNED_KEYS = new Set(["amount","delta","spent"]);
@@ -433,7 +433,7 @@ const SAVE_NUMERIC_CAPS: Record<string, number> = {
   metal: 1e15, crystal: 1e15, deut: 1e15, token: 1e15, dark: 1e15,
   mm: 1e6, mc: 1e6, ds: 1e6, sol: 1e6, sm: 1e6, sc: 1e6, tk: 1e6,
   rf: 1e6, sy: 1e6, lab: 1e6, fus: 1e6, nan: 1e6, ter: 1e6, silo: 1e6,
-  lb: 1e6, ph: 1e6, jg: 1e6, en: 1e6, cm: 1e6, bl: 1e6, es: 1e6,
+  lb: 1e6, ph: 1e6, jg: 1e6, uni: 1e6, pm: 1e6, pc: 1e6, hp: 1e6, ri: 1e6, en: 1e6, cm: 1e6, bl: 1e6, es: 1e6,
   cp: 1e6, ap: 1e6, lz: 1e6, io: 1e6, pl: 1e6, im: 1e6, hd: 1e6, hy: 1e6, gv: 1e6,
   n: 1e12, wins: 1e12, mined: 1e15, spent: 1e15, pts: 1e15, rate: 1e12,
   start: 1e15, end: 1e15, total: 1e15, t: 1e15, endAt: 1e15, startAt: 1e15,
@@ -506,10 +506,10 @@ function maxSaveProduction(data: any): { metal: number; crystal: number; deuteri
     const l = p.lvl;
     return {
       // Minas de la Fase 1: sin ×3 ni bonificaciones.
-      metal: sum.metal + 30 * pw(l.mm),
-      crystal: sum.crystal + 20 * pw(l.mc),
+      metal: sum.metal + 30 * pw(l.mm) * (1 + 0.02 * (l.pm || 0)),
+      crystal: sum.crystal + 20 * pw(l.mc) * (1 + 0.02 * (l.pc || 0)),
       // El consumo del reactor de fusión se descuenta del deuterio producido.
-      deuterium: sum.deuterium + 10 * pw(l.ds) * (1 + 0.05 * l.cm) - (10 * pw(l.fus)),
+      deuterium: sum.deuterium + 10 * pw(l.ds) * (1 + 0.05 * l.cm) * (1 + 0.02 * (l.hp || 0)) - (10 * pw(l.fus)),
     };
   }, { metal: 0, crystal: 0, deuterium: 0 });
 }
@@ -594,7 +594,7 @@ function validateSaveStructure(data: any): string {
   }
   if (!validateSaveTree(data)) return "La partida contiene valores numéricos o estructuras no válidos.";
   for (const p of data.planets) {
-    const keys = p.moon ? ["lb","rf","sy","ph","jg"] : ["mm","mc","ds","sol","sm","sc","tk","rf","sy","lab","fus","nan","ter","silo"];
+    const keys = p.moon ? ["lb","rf","sy","ph","jg"] : ["mm","mc","ds","sol","sm","sc","tk","rf","sy","lab","fus","nan","ter","silo","uni"];
     const used = keys.reduce((n: number, k: string) => n + p.lvl[k], 0);
     const fields = p.moon ? 1 + 3 * p.lvl.lb : 163 + 5 * p.lvl.ter;
     if (used > fields) return "El planeta supera sus campos de construcción.";
@@ -619,8 +619,6 @@ function firstSaveIsFresh(data: any): boolean {
   return p.res.metal === 500 && p.res.crystal === 300 && p.res.deut === 0;
 }
 // Investigación del imperio: tiempo fijo en nivel 1 (minutos); cada nivel nuevo tarda 1,5 veces más (decidido).
-const RESEARCH_IDS = ["en","cm","bl","es","cp","ap","lz","io","pl","im","hd","hy","gv"];
-const RESEARCH_BASE_MIN: Record<string, number> = { en:10, cm:10, bl:15, es:10, cp:12, ap:60, lz:15, io:25, pl:60, im:30, hd:45, hy:90, gv:120 };
 // Coste de investigación de un nivel, igual que costOf() del cliente (×10).
 export function researchCostFor(id: string, target: number): {metal:number; crystal:number; deut:number} | null {
   const c = RESEARCH_COSTS[id];
@@ -628,8 +626,14 @@ export function researchCostFor(id: string, target: number): {metal:number; crys
   return {metal: levelCost(c[0], c[3], target), crystal: levelCost(c[1], c[3], target), deut: levelCost(c[2], c[3], target)};
 }
 const RESEARCH_TOLERANCE_SECONDS = 60;
-export function researchSeconds(id: string, target: number): number {
-  return Math.round(RESEARCH_BASE_MIN[id] * 60 * Math.pow(1.5, target - 1));
+// Duración de una investigación con el laboratorio, la universidad y la red de investigación de los planetas dados.
+export function researchSeconds(id: string, target: number, planets: any[]): number {
+  return researchSecondsCore(id, target, researchContextOf(planets));
+}
+// Duración guardada al encolar (q.total). Las colas antiguas sin total usan el contexto actual.
+export function researchDuration(q: any, planets: any[]): number {
+  const t = Number(q?.total);
+  return Number.isInteger(t) && t > 0 ? t : researchSeconds(q.id, Number(q.target), planets);
 }
 function researchQueueKey(id: string, target: number): string {
   return `r:${id}:${target}`;
@@ -865,12 +869,12 @@ function validateGrowth(previous: any, next: any, elapsed: number): string {
       if (p.res.metal !== 0 || p.res.crystal !== 0 || p.res.deut !== 0) return "Una luna nueva debe comenzar sin recursos.";
       if (["lb","rf","sy","ph","jg"].some(k => p.lvl[k] !== 0)) return "Una luna nueva no puede traer edificios.";
       const parent = oldPlanets.find((x: any) => x.coords === p.parent && !x.moon);
-      if (!parent || ["en","cm","bl","es","cp","ap","lz","io","pl","im","hd","hy","gv"].some(k => p.lvl[k] > (parent.lvl[k] || 0))) return "Investigación de luna no válida.";
+      if (!parent || RESEARCH_IDS.some(k => p.lvl[k] > (parent.lvl[k] || 0))) return "Investigación de luna no válida.";
     } else {
       if (p.res.metal !== 500 || p.res.crystal !== 300 || p.res.deut !== 0) return "Los recursos iniciales de la colonia no son válidos.";
-      if (SAVE_LEVEL_KEYS.some(k => !["mm","mc","sol"].includes(k) && !["en","cm","bl","es","cp","ap","lz","io","pl","im","hd","hy","gv"].includes(k) && p.lvl[k] !== 0)) return "Edificios iniciales de colonia no válidos.";
+      if (SAVE_LEVEL_KEYS.some(k => !["mm","mc","sol"].includes(k) && !RESEARCH_IDS.includes(k) && p.lvl[k] !== 0)) return "Edificios iniciales de colonia no válidos.";
       if (p.lvl.mm !== 1 || p.lvl.mc !== 1 || p.lvl.sol !== 1) return "Edificios iniciales de colonia no válidos.";
-      for (const k of ["en","cm","bl","es","cp","ap","lz","io","pl","im","hd","hy","gv"]) {
+      for (const k of RESEARCH_IDS) {
         const maxResearch = oldPlanets.reduce((m: number, x: any) => Math.max(m, x.lvl[k] || 0), 0);
         if (p.lvl[k] > maxResearch) return "Investigación heredada de colonia no válida.";
       }
@@ -1003,7 +1007,7 @@ async function validateTimedGrowth(db: DB, userId: string, previous: any, next: 
   for (let i = 0; i < next.planets.length; i++) {
     const p = next.planets[i], old = previous.planets[i];
     if (!old) continue;
-    const buildKeys = p.moon ? ["lb","rf","sy","ph","jg"] : ["mm","mc","ds","sol","sm","sc","tk","rf","sy","lab","fus","nan","ter","silo"];
+    const buildKeys = p.moon ? ["lb","rf","sy","ph","jg"] : ["mm","mc","ds","sol","sm","sc","tk","rf","sy","lab","fus","nan","ter","silo","uni"];
     const changedBuildings = buildKeys.filter(id => p.lvl[id] > (old.lvl[id] || 0));
     if (changedBuildings.length) {
       if (changedBuildings.length !== 1 || !old.queue || old.queue.id !== changedBuildings[0]
@@ -1047,6 +1051,15 @@ async function validateResearch(db: DB, userId: string, previous: any, next: any
     const queuedBefore = nextQ.filter((x: any) => x && x.id === item.id && x.target < item.target).length;
     if (item.target !== base + queuedBefore + 1) return "Orden de la cola de investigación no válido.";
   }
+  // Cada investigación nueva llega con su duración calculada por el servidor; una ya encolada no puede cambiarla.
+  for (const item of nextQ) {
+    const old = prevQ.find((x: any) => x && x.id === item.id && x.target === item.target);
+    if (old) {
+      if (old.total !== undefined && item.total !== old.total) return "La duración de una investigación en cola no puede cambiar.";
+      continue;
+    }
+    if (item.total !== researchSeconds(item.id, item.target, next.planets || [])) return "Duración de investigación no válida.";
+  }
   for (const id of RESEARCH_IDS) {
     const before = maxResearchLevel(previous.planets || [], id);
     const after = maxResearchLevel(next.planets || [], id);
@@ -1056,7 +1069,8 @@ async function validateResearch(db: DB, userId: string, previous: any, next: any
       const row = await db.prepare("SELECT started_at FROM save_queue_checks WHERE user_id = ? AND queue_key = ?")
         .bind(userId, researchQueueKey(id, level)).first<{ started_at: number }>();
       if (!row) return "No existe reloj de servidor para la investigación.";
-      if (researchSeconds(id, level) > Math.max(0, currentTime - row.started_at) + RESEARCH_TOLERANCE_SECONDS) {
+      const queued = prevQ.find((x: any) => x && x.id === id && x.target === level);
+      if (researchDuration(queued, previous.planets || []) > Math.max(0, currentTime - row.started_at) + RESEARCH_TOLERANCE_SECONDS) {
         return "Investigación completada antes del tiempo permitido por el servidor.";
       }
     }
@@ -1085,7 +1099,7 @@ async function syncResearchQueue(db: DB, userId: string, previous: any, next: an
       await db.prepare("INSERT INTO save_queue_checks (user_id, queue_key, started_at) VALUES (?, ?, ?)")
         .bind(userId, key, start).run();
     }
-    lastEnd = start + researchSeconds(item.id, item.target);
+    lastEnd = start + researchDuration(item, next.planets || []);
   }
 }
 async function validateHistoricalFleetGrowth(db: DB, userId: string, previous: any, next: any, checks: Map<string, any>, currentTime: number, fallbackElapsed: number): Promise<string> {
@@ -2188,7 +2202,7 @@ const prizeBuilding: Route = async (request, db, env) => {
   if (!save || !Array.isArray(save.data.planets) || !save.data.planets[planetIndex]) {
     return json({ error: "No existe ese planeta en la partida." }, 404);
   }
-  const techKeys = ["en","cm","bl","es","cp","ap","lz","io","pl","im","hd","hy","gv"];
+  const techKeys = RESEARCH_IDS;
   if (techKeys.includes(key)) {
     save.data.planets.forEach((p: any) => { if (!p.moon) p.lvl = { ...(p.lvl || {}), [key]: level }; });
   } else {
@@ -2243,7 +2257,7 @@ const researchAccelerate: Route = async (request, db) => {
   if(!(await writePrizeSave(db,user.id,saved.data,saved.version))){const refunded=await creditDark(db,user.id,1,"Reembolso por conflicto al acelerar investigación");return json({error:"No se pudo completar la investigación. La materia oscura fue devuelta.",dark:refunded},409);}
   await db.prepare("DELETE FROM save_queue_checks WHERE user_id=? AND queue_key=?").bind(user.id,key).run();
   let cursor=current;
-  for(const item of saved.data.resQueue||[]){const k=researchQueueKey(item.id,item.target);await db.prepare("INSERT INTO save_queue_checks(user_id,queue_key,started_at) VALUES(?,?,?) ON CONFLICT(user_id,queue_key) DO UPDATE SET started_at=excluded.started_at").bind(user.id,k,cursor).run();cursor+=researchSeconds(item.id,item.target);}
+  for(const item of saved.data.resQueue||[]){const k=researchQueueKey(item.id,item.target);await db.prepare("INSERT INTO save_queue_checks(user_id,queue_key,started_at) VALUES(?,?,?) ON CONFLICT(user_id,queue_key) DO UPDATE SET started_at=excluded.started_at").bind(user.id,k,cursor).run();cursor+=researchDuration(item,saved.data.planets||[]);}
   await db.prepare("INSERT INTO dark_moves(user_id,delta,reason,balance_after,created_at) VALUES(?,?,?,?,?)").bind(user.id,-1,"Aceleración de investigación · "+id+" nivel "+target,balance,current).run();
   return json({ok:true,dark:balance,data:JSON.stringify(saved.data),version:saved.version+1,completed:{id,target}});
 };
@@ -2626,7 +2640,7 @@ function timedOfficerFraction(data:any,key:string,elapsed:number):number{
  const value=data.officers?.[key];if(typeof value!=="number")return value===true?1:0;
  const remaining=Math.max(0,Number(value)-(Number(data.simSec)||0));return elapsed>0?Math.max(0,Math.min(1,remaining/elapsed)):0;
 }
-function serverProductionRates(data:any,p:any,elapsed:number,endAtMs:number,vipUntilMs:number):{metal:number;crystal:number;deut:number}{
+export function serverProductionRates(data:any,p:any,elapsed:number,endAtMs:number,vipUntilMs:number):{metal:number;crystal:number;deut:number}{
  if(p.moon||data.vacation||elapsed<=0)return {metal:0,crystal:0,deut:0};
  const l=p.lvl||{},f=p.fleet||{},prod=data.prod||{},pct=(k:string)=>Math.max(0,Math.min(100,Number(prod[k]??100)))/100,pw=(n:number)=>Math.max(0,n)*Math.pow(1.1,Math.max(0,n));
  const eng=timedOfficerFraction(data,"eng",elapsed);
@@ -2635,9 +2649,10 @@ function serverProductionRates(data:any,p:any,elapsed:number,endAtMs:number,vipU
  const consumption=10*pw(Number(l.mm)||0)*pct("mm")+10*pw(Number(l.mc)||0)*pct("mc")+10*pw(Number(l.ds)||0)*pct("ds");
  const eff=consumption>energy&&consumption>0?energy/consumption:1;
  // Minas de la Fase 1: sin ×3 ni bonificaciones de alianza, clase, geólogo ni VIP.
- return {metal:30*pw(Number(l.mm)||0)*eff*pct("mm")*elapsed/3600,
- crystal:20*pw(Number(l.mc)||0)*eff*pct("mc")*elapsed/3600,
- deut:(10*pw(Number(l.ds)||0)*(1+.05*(Number(l.cm)||0))*eff*pct("ds")-10*pw(Number(l.fus)||0))*elapsed/3600};
+ // Tecnologías de producción (Fase 3): +2 % por nivel de pm, pc y hp, solo sobre la producción de mina; la energía no cambia.
+ return {metal:30*pw(Number(l.mm)||0)*(1+.02*(Number(l.pm)||0))*eff*pct("mm")*elapsed/3600,
+ crystal:20*pw(Number(l.mc)||0)*(1+.02*(Number(l.pc)||0))*eff*pct("mc")*elapsed/3600,
+ deut:(10*pw(Number(l.ds)||0)*(1+.05*(Number(l.cm)||0))*(1+.02*(Number(l.hp)||0))*eff*pct("ds")-10*pw(Number(l.fus)||0))*elapsed/3600};
 }
 // Repara relojes ausentes de partidas antiguas antes de procesar cualquier evento.
 // Los relojes persistidos nunca se reinician; los tiempos de la partida solo sirven
@@ -2664,7 +2679,7 @@ async function ensureTimedQueueClocks(db:DB,userId:string,data:any,at:number,upd
  }
  let cursor=0;
  for(let i=0;i<(data?.resQueue||[]).length;i++){
-  const q=data.resQueue[i],key=researchQueueKey(q.id,q.target),duration=researchSeconds(q.id,q.target);
+  const q=data.resQueue[i],key=researchQueueKey(q.id,q.target),duration=researchDuration(q,data.planets||[]);
   if(existing.has(key)){cursor=Math.max(cursor,existing.get(key)!+duration);continue;}
   if(i===0){const inferred=infer(q,duration);add(key,inferred.start);cursor=inferred.start+duration;}
   else{add(key,cursor);cursor+=duration;}
@@ -2694,7 +2709,7 @@ function advanceTimedQueuesChronologically(data:any,clocks:Map<string,number>,fr
    const skey="s:"+i,sstart=clocks.get(skey),order=p.shipQueue?.[0];
    if(order&&sstart!=null)candidates.push({kind:"ship",planet:i,key:skey,due:sstart+Math.max(1,Math.ceil(Number(order.total)||1))});
   }
-  const rq=data.resQueue?.[0];if(rq){const key=researchQueueKey(rq.id,rq.target),start=clocks.get(key);if(start!=null)candidates.push({kind:"research",planet:-1,key,due:start+researchSeconds(rq.id,rq.target)});}
+  const rq=data.resQueue?.[0];if(rq){const key=researchQueueKey(rq.id,rq.target),start=clocks.get(key);if(start!=null)candidates.push({kind:"research",planet:-1,key,due:start+researchDuration(rq,data.planets||[])});}
   const next=candidates.sort((a,b)=>a.due-b.due)[0];
   if(!next||next.due>toSec)break;
   const eventAt=Math.max(cursor,next.due);
@@ -2736,7 +2751,7 @@ async function normalizeTimedQueueDisplay(db:DB,userId:string,data:any,at:number
   }}
  }
  let researchCursor=at;
- for(const q of data.resQueue||[]){const key=researchQueueKey(q.id,q.target),start=clocks.get(key)??researchCursor;q.start=start;q.end=start+researchSeconds(q.id,q.target);researchCursor=q.end;}
+ for(const q of data.resQueue||[]){const key=researchQueueKey(q.id,q.target),start=clocks.get(key)??researchCursor;q.start=start;q.end=start+researchDuration(q,data.planets||[]);researchCursor=q.end;}
 }
 async function processUserTimedState(db:DB,userId:string,at:number,force:boolean):Promise<boolean>{
  const row=await db.prepare("SELECT data,version,updated_at FROM saves WHERE user_id=?").bind(userId).first<{data:string;version:number;updated_at:number}>();if(!row)return false;
@@ -2754,7 +2769,7 @@ async function processUserTimedState(db:DB,userId:string,at:number,force:boolean
   if(p.queue&&b!=null&&b+Math.max(1,Math.ceil(Number(p.queue.total)||saveLevelBuildSeconds(p.queue.id,(Number(p.lvl?.[p.queue.id])||0)+1,p.lvl||{})))<=at)dueQueue=true;
   if(p.shipQueue?.length&&ship!=null&&ship+Math.max(1,Math.ceil(Number(p.shipQueue[0].total)||1))<=at)dueQueue=true;
  }
- const firstResearch=data.resQueue?.[0];if(firstResearch){const start=clocks.get(researchQueueKey(firstResearch.id,firstResearch.target));if(start!=null&&start+researchSeconds(firstResearch.id,firstResearch.target)<=at)dueQueue=true;}
+ const firstResearch=data.resQueue?.[0];if(firstResearch){const start=clocks.get(researchQueueKey(firstResearch.id,firstResearch.target));if(start!=null&&start+researchDuration(firstResearch,data.planets||[])<=at)dueQueue=true;}
  if(!force&&!dueQueue&&!exp&&!moveDue&&!purged)return false;
  if(force&&elapsed===0&&!dueQueue&&!exp&&!moveDue&&!purged)return false;
  advanceTimedQueuesChronologically(data,clocks,fromSec,at,vipUntilMs);
@@ -2788,7 +2803,7 @@ async function dueTimedWork(db:DB,userId:string,at:number):Promise<boolean>{
   if(p.queue&&b!=null&&b+Math.max(1,Math.ceil(Number(p.queue.total)||saveLevelBuildSeconds(p.queue.id,(Number(p.lvl?.[p.queue.id])||0)+1,p.lvl||{})))<=at)return true;
   if(p.shipQueue?.length&&s!=null&&s+Math.max(1,Math.ceil(Number(p.shipQueue[0].total)||1))<=at)return true;
  }
- const q=d.resQueue?.[0];if(q){const start=c.get(researchQueueKey(q.id,q.target));if(start!=null&&start+researchSeconds(q.id,q.target)<=at)return true;}
+ const q=d.resQueue?.[0];if(q){const start=c.get(researchQueueKey(q.id,q.target));if(start!=null&&start+researchDuration(q,d.planets||[])<=at)return true;}
  if(await db.prepare("SELECT 1 AS ok FROM expeditions WHERE user_id=? AND rolled_at IS NULL AND ends_at<=? LIMIT 1").bind(userId,at).first())return true;
  return (d.moves||[]).some((m:any)=>Number(m?.endAt||0)<=at*1000);
 }

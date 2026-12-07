@@ -19,7 +19,7 @@ import {
 const nodeRequire = createRequire(import.meta.url);
 const { DatabaseSync } = nodeRequire("node:sqlite") as { DatabaseSync: new (path: string) => any };
 const ROOT = process.cwd();
-const LEVEL_KEYS = ["mm","mc","ds","sol","sm","sc","tk","rf","sy","lab","fus","nan","ter","silo","lb","ph","jg","en","cm","bl","es","cp","ap","lz","io","pl","im","hd","hy","gv"];
+const LEVEL_KEYS = ["mm","mc","ds","sol","sm","sc","tk","rf","sy","lab","uni","fus","nan","ter","silo","lb","ph","jg","en","cm","bl","es","cp","ap","lz","io","pl","im","hd","hy","gv","pm","pc","hp","ri"];
 const UNIT_KEYS = ["nc","ng","cz","ch","cr","bt","ac","bm","de","dr","rc","sp","co","sat","lm","ll","lg","gc","ci","cpl","cs","cg","mi"];
 
 // Regresión: el servidor debe calcular costes y tiempos de edificios igual que el cliente (costOf / buildSeconds).
@@ -38,9 +38,9 @@ describe("coste y tiempo de edificios igual que el cliente", () => {
     expect(saveBuildingCost("mc", 3)).toEqual({ metal: 122, crystal: 61, deut: 0 });
     expect(saveLevelBuildSeconds("mc", 3, {}, false)).toBe(161);
   });
-  it("laboratorio nivel 4 con Robótica 2: 8190 metal, 16380 cristal, 11794 s", () => {
-    expect(saveBuildingCost("lab", 4)).toEqual({ metal: 8190, crystal: 16380, deut: 0 });
-    expect(saveLevelBuildSeconds("lab", 4, { rf: 2 }, false)).toBe(11794);
+  it("laboratorio nivel 4 con Robótica 2: 1600 metal, 3200 cristal, 1600 deut, 563 s", () => {
+    expect(saveBuildingCost("lab", 4)).toEqual({ metal: 1600, crystal: 3200, deut: 1600 });
+    expect(saveLevelBuildSeconds("lab", 4, { rf: 2 }, false)).toBe(563);
   });
   it("reactor de fusión nivel 2 cobra deuterio ×10 y el tiempo usa solo metal y cristal", () => {
     expect(saveBuildingCost("fus", 2)).toEqual({ metal: 16200, crystal: 6480, deut: 3240 });
@@ -424,7 +424,7 @@ describe("investigación con materia oscura", () => {
     const sp = await spend(10, "Mejora · lz nivel 6");
     expect(sp.status).toBe(200);
     const s = clone(baseState({ lz: 5 }));
-    s.resQueue = [{ id: "lz", target: 6, start: Math.floor(Date.now() / 1000), end: Math.floor(Date.now() / 1000) + 1, darkSpendId: sp.json.spendId, planetIndex: 0 }];
+    s.resQueue = [{ id: "lz", target: 6, total: 6834, start: Math.floor(Date.now() / 1000), end: Math.floor(Date.now() / 1000) + 6834, darkSpendId: sp.json.spendId, planetIndex: 0 }];
     const r = await save(s, 1);
     noServerError(r);
     expect(r.status).toBe(200);
@@ -435,7 +435,7 @@ describe("investigación con materia oscura", () => {
     seedSave(baseState({ lz: 5 }));
     const sp = await spend(10, "Mejora · mm nivel 6 · planeta 0");
     const s = clone(baseState({ lz: 5 }));
-    s.resQueue = [{ id: "lz", target: 6, start: 1, end: 2, darkSpendId: sp.json.spendId }];
+    s.resQueue = [{ id: "lz", target: 6, total: 6834, start: 1, end: 6835, darkSpendId: sp.json.spendId }];
     const r = await save(s, 1);
     noServerError(r);
     expect(r.status).toBe(409);
