@@ -245,3 +245,10 @@ Todo proceso que tenga duración debe continuar aunque el jugador cierre el nave
 - Antes de cambiar el motor, probar el cierre del navegador y la reentrada, finalización offline, aceleración con/sin saldo, recarga, concurrencia y manipulación del reloj del cliente.
 - Si se modifica el esquema D1, entregar la migración SQL exacta y verificarla. La implementación del motor actual usa las tablas D1 existentes y no requiere una migración adicional.
 - Toda modificación del motor temporal debe incluir pruebas/build, publicación completa en Cloudflare y verificación directa de versión activa, Cron y flujo real en producción. GitHub por sí solo no confirma la publicación.
+
+## Pendientes
+
+- **Fase 1 (Minas y Planta Solar): cerrada.** Números y guardado verificados; el 409 de la cuenta de administración quedó resuelto (`f95bb81`).
+- **Revisión visual de la ventana de niveles** (mm, mc, ds, sol y, después, las instalaciones de la Fase 2). Se hará al final, cuando estén implementadas todas las fases.
+- **Limpieza futura:** `validateGrowth` sigue usando la cota antigua de producción; está protegida y se revisará en una tarea de limpieza.
+- **Redondeo aceptado:** mm nivel 10 tarda 805 s (objetivo 806 s); energía de mina nivel 50 da 58.695 (tabla 58.696).
